@@ -398,8 +398,8 @@ export const StatsView: React.FC<Props> = ({
             <svg viewBox={`${viewX} 0 ${viewW} ${H}`} className={`w-full ${isLarge ? 'h-60' : 'h-40'}`}>
               <defs>
                 <linearGradient id="lineFillGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#E07A5F" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#E07A5F" stopOpacity="0.02" />
+                  <stop offset="0%" stopColor="#14B8A6" stopOpacity="0.32" />
+                  <stop offset="100%" stopColor="#14B8A6" stopOpacity="0.02" />
                 </linearGradient>
               </defs>
               {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
@@ -420,7 +420,7 @@ export const StatsView: React.FC<Props> = ({
               <polyline
                 points={poly}
                 fill="none"
-                stroke="#E07A5F"
+                stroke="#14B8A6"
                 strokeWidth={3}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -449,7 +449,7 @@ export const StatsView: React.FC<Props> = ({
                       cx={p.x}
                       cy={p.y}
                       r={dotRadius}
-                      fill={isSel ? 'var(--accent)' : p.value > 0 ? '#E07A5F' : 'var(--border)'}
+                      fill={isSel ? 'var(--accent)' : p.value > 0 ? '#14B8A6' : 'var(--border)'}
                       stroke="var(--surface)"
                       strokeWidth={isDense && !isSel ? 1.2 : 2}
                     />
@@ -480,7 +480,7 @@ export const StatsView: React.FC<Props> = ({
                 max={100}
                 value={panPct}
                 onChange={(e) => setPanPct(Number(e.target.value))}
-                className="flex-1 accent-[#D2B48C]"
+                className="flex-1 accent-[#14B8A6]"
               />
             </div>
           )}

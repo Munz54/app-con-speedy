@@ -187,7 +187,7 @@ export const BudgetsView: React.FC<Props> = ({
               step={5}
               value={alertThreshold}
               onChange={(e) => onChangeAlertThreshold(Number(e.target.value))}
-              className="flex-1 accent-[#D2B48C]"
+              className="flex-1 accent-[#14B8A6]"
             />
             <span className="font-bold tabular-nums w-9 text-right" style={{ color: 'var(--accent)' }}>
               {alertThreshold}%

@@ -932,7 +932,7 @@ export const DecideView: React.FC<Props> = ({
               step={5}
               value={workHoursPerWeek}
               onChange={(e) => onChangeWorkHoursPerWeek(Number(e.target.value))}
-              className="flex-1 accent-[#D2B48C]"
+              className="flex-1 accent-[#14B8A6]"
             />
             <span
               className="font-bold tabular-nums w-10 text-right"
