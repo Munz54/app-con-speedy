@@ -98,6 +98,9 @@ export function parseFlexibleAmount(raw: string): number {
   // Centavos en superíndice leídos con espacio por OCR (ej. "$ 6 70" -> "6,70", "$ 1.250 50" -> "1.250,50")
   trimmed = trimmed.replace(/^(\d{1,3}(?:\.\d{3})*|\d+)\s+(\d{2})$/, '$1,$2');
 
+  // Centavos pegados después de miles con punto (ej. Mercado Pago "$ 1.500⁶⁷" -> "1.50067" -> "1.500,67")
+  trimmed = trimmed.replace(/^(\d{1,3}(?:\.\d{3})+)(\d{2})$/, '$1,$2');
+
   let s = trimmed.replace(/\s+/g, '');
   if (!s) return 0;
 
@@ -149,9 +152,9 @@ export function extractReceiptDate(rawText: string): string {
     return `${y}-${m}-${d}`;
   }
 
-  // 3) Formato en texto: "6 de diciembre de 2026" o "06 dic 2026"
+  // 3) Formato en texto: "6 de diciembre de 2026", "5/diciembre/2026" o "06 dic 2026"
   const textDate = rawText.match(
-    /\b(0?[1-9]|[12]\d|3[01])\s*(?:de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)\s*(?:de\s+|del\s+)?(20\d{2})\b/i
+    /\b(0?[1-9]|[12]\d|3[01])(?:\s+de\s+|\s*\/\s*|\s+)(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)(?:\s+de\s+|\s+del\s+|\s*\/\s*|\s+)(20\d{2})\b/i
   );
   if (textDate) {
     const d = textDate[1].padStart(2, '0');
@@ -182,15 +185,29 @@ function cleanTextForAmounts(text: string): string {
 }
 
 export function extractBestAmount(rawText: string): number {
-  const cleaned = cleanTextForAmounts(rawText);
+  // Cortar banners promocionales al pie de Mercado Pago ("Mago, tu asistente... Transferí $ 3.00")
+  const mainBody = rawText.split(/mago,\s*tu\s*asistente/i)[0] || rawText;
+  const isMercadoPagoReceipt = /mercado\s*pago/i.test(mainBody) && /comprobante/i.test(mainBody);
+
+  const cleaned = cleanTextForAmounts(mainBody);
   const lines = cleaned
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
+  // En comprobantes de Mercado Pago, los montos >= 1.000 SIEMPRE llevan punto de miles (ej. "$ 50.067").
+  // Si OCR leyó "$ 50067" (4 o 5 dígitos seguidos SIN punto ni coma), son centavos en superíndice ("500,67").
+  const normalizeMpRawToken = (token: string): string => {
+    const t = token.trim();
+    if (isMercadoPagoReceipt && /^\d{4,5}$/.test(t)) {
+      return `${t.slice(0, -2)},${t.slice(-2)}`;
+    }
+    return t;
+  };
+
   // 1) Líneas con palabras clave de TOTAL / IMPORTE / PAGASTE / TRANSFERISTE
   const totalKeywordRegex =
-    /(?:importe\s+total|total\s+a\s+pagar|total|pagaste|transferiste|enviaste|monto\s+total|monto|importe)[^$\d]{0,18}(?:\$|ARS|USD|U\$S)?\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2}|\s+\d{2})?|\d+(?:[.,]\d{1,2}|\s+\d{2})?)/i;
+    /(?:importe\s+total|total\s+a\s+pagar|total|pagaste|transferiste|enviaste|monto\s+total|monto|importe)[^$\d]{0,18}(?:\$|ARS|USD|U\$S)?\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2}|\s+\d{2}|\d{2})?|\d+(?:[.,]\d{1,2}|\s+\d{2})?)/i;
 
   const totalCandidates: number[] = [];
   for (const line of lines) {
@@ -199,7 +216,7 @@ export function extractBestAmount(rawText: string): number {
     }
     const m = line.match(totalKeywordRegex);
     if (m && m[1]) {
-      const val = parseFlexibleAmount(m[1]);
+      const val = parseFlexibleAmount(normalizeMpRawToken(m[1]));
       if (val > 0) totalCandidates.push(val);
     }
   }
@@ -207,12 +224,12 @@ export function extractBestAmount(rawText: string): number {
     return Math.max(...totalCandidates);
   }
 
-  // 2) Cualquier monto con símbolo explícito ($ o ARS) en todo el texto (incluye superíndice "$ 6 70")
-  const currencyRegex = /(?:\$|ARS\s*)\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2}|\s+\d{2})?|\d+(?:[.,]\d{1,2}|\s+\d{2})?)/gi;
+  // 2) Cualquier monto con símbolo explícito ($ o ARS) en todo el texto (incluye superíndice "$ 6 70" o "$ 50067" en MP)
+  const currencyRegex = /(?:\$|ARS\s*)\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2}|\s+\d{2}|\d{2})?|\d+(?:[.,]\d{1,2}|\s+\d{2})?)/gi;
   const currencyAmounts: number[] = [];
   let match: RegExpExecArray | null;
   while ((match = currencyRegex.exec(cleaned)) !== null) {
-    const val = parseFlexibleAmount(match[1]);
+    const val = parseFlexibleAmount(normalizeMpRawToken(match[1]));
     if (val > 0) currencyAmounts.push(val);
   }
   if (currencyAmounts.length > 0) {

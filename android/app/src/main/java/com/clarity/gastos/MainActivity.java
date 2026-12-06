@@ -228,7 +228,7 @@ public class MainActivity extends BridgeActivity {
             TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
             recognizer
                 .process(image)
-                .addOnSuccessListener((visionText) -> cb.onDone(visionText != null ? formatVisionTextWithSuperscripts(visionText) : ""))
+                .addOnSuccessListener((visionText) -> cb.onDone(visionText != null ? formatVisionTextWithSuperscripts(visionText, bitmap) : ""))
                 .addOnFailureListener((e) -> cb.onDone(""));
         } catch (Exception e) {
             cb.onDone("");
@@ -236,18 +236,20 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Detecta centavos en superíndice típicos de Mercado Pago / Ualá / Brubank (ej. "$ 6" + "70" chiquito arriba sin coma)
-     * usando las cajas (bounding boxes) de símbolos y palabras de ML Kit, insertando una coma (",") para no leer "670".
+     * Detecta centavos en superíndice típicos de Mercado Pago / Ualá / Brubank (ej. "$ 500⁶⁷" o "$ 6⁷⁰" sin coma)
+     * combinando geometría de ML Kit + análisis real de píxeles (baseline de tinta) en el Bitmap.
      */
-    private String formatVisionTextWithSuperscripts(Text visionText) {
+    private String formatVisionTextWithSuperscripts(Text visionText, Bitmap bitmap) {
         try {
             StringBuilder out = new StringBuilder();
             for (Text.TextBlock block : visionText.getTextBlocks()) {
                 for (Text.Line line : block.getLines()) {
+                    String lineText = line.getText() != null ? line.getText() : "";
+                    boolean lineHasCurrency = lineText.contains("$") || lineText.toUpperCase().contains("ARS");
                     List<Text.Element> elements = line.getElements();
                     for (int i = 0; i < elements.size(); i++) {
                         Text.Element el = elements.get(i);
-                        String word = normalizeElementSuperscript(el);
+                        String word = normalizeElementSuperscript(el, bitmap, lineHasCurrency);
 
                         if (i > 0) {
                             Text.Element prev = elements.get(i - 1);
@@ -259,9 +261,10 @@ public class MainActivity extends BridgeActivity {
                             boolean curIsTwoDigits = word.matches("^\\d{2}$");
 
                             if (prevEndsWithDigit && curIsTwoDigits && prevBox != null && curBox != null && prevBox.height() > 0) {
-                                boolean smaller = curBox.height() < prevBox.height() * 0.82f;
+                                boolean smaller = curBox.height() < prevBox.height() * 0.85f;
                                 boolean raised = (prevBox.bottom - curBox.bottom) > prevBox.height() * 0.12f;
-                                if (smaller || raised) {
+                                boolean inkRaised = isRightBoxRaisedByInk(bitmap, prevBox, curBox);
+                                if (smaller || raised || inkRaised) {
                                     out.append(",").append(word);
                                     continue;
                                 }
@@ -280,40 +283,98 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private String normalizeElementSuperscript(Text.Element el) {
+    private String normalizeElementSuperscript(Text.Element el, Bitmap bitmap, boolean lineHasCurrency) {
         String raw = el.getText();
         if (raw == null || raw.contains(",") || raw.length() < 3) return raw != null ? raw : "";
-        try {
-            List<Text.Symbol> syms = el.getSymbols();
-            if (syms == null || syms.size() < 3) return raw;
-            int n = syms.size();
-            Text.Symbol sLast1 = syms.get(n - 2);
-            Text.Symbol sLast2 = syms.get(n - 1);
-            Text.Symbol sPrev = syms.get(n - 3);
 
-            if (
-                !Character.isDigit(sPrev.getText().charAt(0)) ||
-                !Character.isDigit(sLast1.getText().charAt(0)) ||
-                !Character.isDigit(sLast2.getText().charAt(0))
-            ) {
-                return raw;
+        // Solo analizar tokens que terminan en al menos 3 dígitos (ej. "50067", "$50067", "670", "1.50067")
+        boolean looksLikeAmountToken = raw.matches("^\\$?\\d{1,3}(?:\\.\\d{3})*\\d{2}$") || raw.matches("^\\$?\\d{3,7}$");
+        if (!looksLikeAmountToken) return raw;
+
+        try {
+            // 1) Chequear símbolos de ML Kit si tienen cajas distintas
+            List<Text.Symbol> syms = el.getSymbols();
+            if (syms != null && syms.size() >= 3) {
+                int n = syms.size();
+                Text.Symbol sLast1 = syms.get(n - 2);
+                Text.Symbol sLast2 = syms.get(n - 1);
+                Text.Symbol sPrev = syms.get(n - 3);
+                if (
+                    Character.isDigit(sPrev.getText().charAt(0)) &&
+                    Character.isDigit(sLast1.getText().charAt(0)) &&
+                    Character.isDigit(sLast2.getText().charAt(0))
+                ) {
+                    Rect prevBox = sPrev.getBoundingBox();
+                    Rect centBox = sLast1.getBoundingBox();
+                    if (prevBox != null && centBox != null && prevBox.height() > 0) {
+                        boolean smaller = centBox.height() < prevBox.height() * 0.80f;
+                        boolean raised = (prevBox.bottom - centBox.bottom) > prevBox.height() * 0.14f;
+                        if (smaller && raised) {
+                            return raw.substring(0, raw.length() - 2) + "," + raw.substring(raw.length() - 2);
+                        }
+                    }
+                }
             }
 
-            Rect prevBox = sPrev.getBoundingBox();
-            Rect centBox = sLast1.getBoundingBox();
-            if (prevBox != null && centBox != null && prevBox.height() > 0) {
-                boolean smaller = centBox.height() < prevBox.height() * 0.78f;
-                boolean raised = (prevBox.bottom - centBox.bottom) > prevBox.height() * 0.14f;
-                if (smaller && raised) {
-                    StringBuilder sb = new StringBuilder();
-                    for (int k = 0; k < n - 2; k++) sb.append(syms.get(k).getText());
-                    sb.append(",");
-                    sb.append(sLast1.getText()).append(sLast2.getText());
-                    return sb.toString();
+            // 2) Análisis directo de píxeles de tinta en el Bitmap (infalible cuando ML Kit unifica la altura de línea)
+            Rect box = el.getBoundingBox();
+            if (bitmap != null && box != null && (lineHasCurrency || raw.startsWith("$"))) {
+                int splitX;
+                if (syms != null && syms.size() >= 3 && syms.get(syms.size() - 2).getBoundingBox() != null) {
+                    splitX = syms.get(syms.size() - 2).getBoundingBox().left;
+                } else {
+                    int totalChars = raw.length();
+                    splitX = box.left + Math.round(box.width() * ((float) (totalChars - 2) / totalChars));
+                }
+                Rect leftRect = new Rect(box.left, box.top, Math.max(box.left + 2, splitX - 1), box.bottom);
+                Rect rightRect = new Rect(Math.min(box.right - 2, splitX + 1), box.top, box.right, box.bottom);
+                if (isRightBoxRaisedByInk(bitmap, leftRect, rightRect)) {
+                    return raw.substring(0, raw.length() - 2) + "," + raw.substring(raw.length() - 2);
                 }
             }
         } catch (Exception ignored) {}
         return raw;
+    }
+
+    /**
+     * Compara la línea base real de píxeles oscuros (tinta) entre la parte entera (izquierda)
+     * y los 2 últimos dígitos (derecha). En un superíndice como $ 500⁶⁷, la tinta de "67"
+     * termina mucho más arriba que la tinta de "500".
+     */
+    private boolean isRightBoxRaisedByInk(Bitmap bmp, Rect leftRect, Rect rightRect) {
+        if (bmp == null || leftRect == null || rightRect == null) return false;
+        int[] leftSpan = findInkVerticalSpan(bmp, leftRect);
+        int[] rightSpan = findInkVerticalSpan(bmp, rightRect);
+        if (leftSpan == null || rightSpan == null) return false;
+        int leftHeight = leftSpan[1] - leftSpan[0];
+        if (leftHeight < 10) return false;
+        // Los dígitos en superíndice terminan al menos un 18% más arriba que la base de los dígitos enteros
+        return (leftSpan[1] - rightSpan[1]) >= (leftHeight * 0.18f);
+    }
+
+    private int[] findInkVerticalSpan(Bitmap bmp, Rect r) {
+        int x0 = Math.max(0, r.left);
+        int y0 = Math.max(0, r.top);
+        int x1 = Math.min(bmp.getWidth() - 1, r.right);
+        int y1 = Math.min(bmp.getHeight() - 1, r.bottom);
+        if (x1 <= x0 || y1 <= y0) return null;
+
+        int minY = Integer.MAX_VALUE;
+        int maxY = -1;
+        int stepX = Math.max(1, (x1 - x0) / 40);
+        int stepY = Math.max(1, (y1 - y0) / 40);
+
+        for (int y = y0; y <= y1; y += stepY) {
+            for (int x = x0; x <= x1; x += stepX) {
+                int pixel = bmp.getPixel(x, y);
+                int lum = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000;
+                if (lum < 165) {
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        return maxY >= minY ? new int[] { minY, maxY } : null;
     }
 
     private byte[] readUriBytes(Uri uri) {

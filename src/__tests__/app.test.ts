@@ -115,6 +115,36 @@ describe('parseReceiptText — comprobantes reales (Mercado Pago, Bancos, Ticket
     expect(formatCompact(6.7)).toBe('$6,7');
   });
 
+  it('extrae 500,67 (y no 50067) y 1.500,67 de un comprobante real de Mercado Pago con fecha 5/diciembre/2026', () => {
+    const realMpScreenshot = `
+      mercado pago
+      Comprobante de transferencia
+      5/diciembre/2026 a las 17:13.
+      $ 50067
+      Motivo: Varios
+      Origen y destino
+      Valentino Ariel Munxxoz
+      Mercado Pago
+      CVU: 0000003100087839959042
+      CUIT/CUIL: 20-47221862-0
+      Cristian Daniel Dib
+      Mercado Pago
+      CVU: 0000003100004897923291
+      CUIT/CUIL: 23-25576787-9
+      N.° de operación de Mercado Pago
+      192455316221
+      Mago, tu asistente
+      Transferí $ 3.00 para Alejandra
+    `;
+    const parsed = parseReceiptText(realMpScreenshot);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.amount).toBe(500.67);
+    expect(parsed!.date).toBe('2026-12-05');
+
+    const mpThousands = parseReceiptText('mercado pago\nComprobante de pago\n$ 1.50067');
+    expect(mpThousands!.amount).toBe(1500.67);
+  });
+
   it('extrae el TOTAL correcto en un ticket de supermercado con varios ítems, fecha y CUIT', () => {
     const ticket = `
       CARREFOUR EXPRESS
