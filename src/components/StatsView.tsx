@@ -55,10 +55,15 @@ export const StatsView: React.FC<Props> = ({
   );
 
   const currentYM = getCurrentYearMonth();
-  const prevYM = useMemo(() => {
+  const SHORT_M = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const { prevYM, prevMonthLabel } = useMemo(() => {
     const d = new Date();
+    d.setDate(1);
     d.setMonth(d.getMonth() - 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return {
+      prevYM: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      prevMonthLabel: SHORT_M[d.getMonth()],
+    };
   }, []);
 
   // Comparativa Mes actual vs Mes anterior
@@ -175,16 +180,15 @@ export const StatsView: React.FC<Props> = ({
     };
   }, [scopedExpenses]);
 
-  // Patrón de días (día más caro + promedio de ese día de la semana + días sin gastos en Dic)
+  // Patrón de días (día más caro + promedio de ese día de la semana + días sin gastos en el mes actual)
   const dayPatterns = useMemo(() => {
-    const decExpenses = expensesOnly.filter((t) => t.date.startsWith('2026-12'));
+    const curMonthExpenses = expensesOnly.filter((t) => t.date.startsWith(currentYM));
     const byDate: Record<string, number> = {};
-    decExpenses.forEach((t) => {
+    curMonthExpenses.forEach((t) => {
       byDate[t.date] = (byDate[t.date] || 0) + t.amount;
     });
 
-    // Día más caro del mes
-    let topDate = '2026-12-02';
+    let topDate = '';
     let topAmount = 0;
     Object.entries(byDate).forEach(([d, amt]) => {
       if (amt > topAmount) {
@@ -193,17 +197,17 @@ export const StatsView: React.FC<Props> = ({
       }
     });
 
-    // Día de la semana más caro en todo el historial y su promedio
     const weekdayTotals: Record<number, { sum: number; days: Set<string> }> = {};
     expensesOnly.forEach((t) => {
       const [y, m, d] = t.date.split('-').map(Number);
+      if (!y || !m || !d) return;
       const wd = new Date(y, m - 1, d).getDay();
       if (!weekdayTotals[wd]) weekdayTotals[wd] = { sum: 0, days: new Set() };
       weekdayTotals[wd].sum += t.amount;
       weekdayTotals[wd].days.add(t.date);
     });
 
-    let priciestWd = 2;
+    let priciestWd = -1;
     let priciestAvg = 0;
     Object.entries(weekdayTotals).forEach(([wdStr, info]) => {
       const avg = info.days.size > 0 ? Math.round(info.sum / info.days.size) : 0;
@@ -213,25 +217,26 @@ export const StatsView: React.FC<Props> = ({
       }
     });
 
-    // Días sin gastos del 1 al 5 de Dic
+    const todayNum = new Date().getDate();
     const zeroDays: string[] = [];
-    for (let d = 1; d <= 5; d++) {
-      const iso = `2026-12-${String(d).padStart(2, '0')}`;
+    for (let d = 1; d <= todayNum; d++) {
+      const iso = `${currentYM}-${String(d).padStart(2, '0')}`;
       if (!byDate[iso]) zeroDays.push(iso);
     }
 
     return {
       topDate,
       topAmount,
-      priciestWeekdayName: WEEKDAY_NAMES[priciestWd],
+      priciestWeekdayName: priciestWd >= 0 ? WEEKDAY_NAMES[priciestWd] : '',
       priciestWeekdayAvg: priciestAvg,
       zeroDays,
     };
-  }, [expensesOnly]);
+  }, [expensesOnly, currentYM]);
 
   const totalPeriod = series.reduce((s, item) => s + item.value, 0);
   const maxVal = Math.max(...series.map((s) => s.value), 1);
-  const donutTotal = categoryRanking.reduce((s, x) => s + x.value, 0) || 1;
+  const rawDonutTotal = categoryRanking.reduce((s, x) => s + x.value, 0);
+  const donutTotal = rawDonutTotal || 1;
   const lineColor = selectedCat === 'Todos' ? 'var(--accent)' : CATEGORY_META[selectedCat].color;
 
   const safeIdx =
@@ -293,23 +298,26 @@ export const StatsView: React.FC<Props> = ({
     }
 
     if (chartType === 'line') {
-      const W = isLarge ? 420 : 300;
-      const H = isLarge ? 210 : 145;
-      const padX = 24;
-      const padY = 20;
+      const W = isLarge ? 420 : 310;
+      const H = isLarge ? 230 : 165;
+      const padX = 28;
+      const padTop = 18;
+      const padBottom = 28;
+      const plotH = H - padTop - padBottom;
 
-      // Zoom real modificando el viewBox horizontal
+      // Zoom real modificando el viewBox horizontal manteniendo etiquetas alineadas dentro del SVG
       const viewW = W / zoomLevel;
       const maxOffset = Math.max(0, W - viewW);
       const viewX = (panPct / 100) * maxOffset;
 
       const pts = series.map((item, i) => {
         const x = padX + (i * (W - padX * 2)) / Math.max(1, series.length - 1);
-        const y = H - padY - (item.value / maxVal) * (H - padY * 2);
+        const y = padTop + plotH - (item.value / maxVal) * plotH;
         return { x, y, ...item };
       });
       const poly = pts.map((p) => `${p.x},${p.y}`).join(' ');
-      const area = `${padX},${H - padY} ${poly} ${pts[pts.length - 1]?.x ?? padX},${H - padY}`;
+      const baselineY = padTop + plotH;
+      const area = `${padX},${baselineY} ${poly} ${pts[pts.length - 1]?.x ?? padX},${baselineY}`;
 
       return (
         <div className="space-y-2.5">
@@ -349,15 +357,15 @@ export const StatsView: React.FC<Props> = ({
           </div>
 
           <div className="rounded-2xl p-2 overflow-hidden app-subcard">
-            <svg viewBox={`${viewX} 0 ${viewW} ${H}`} className={`w-full ${isLarge ? 'h-56' : 'h-36'}`}>
+            <svg viewBox={`${viewX} 0 ${viewW} ${H}`} className={`w-full ${isLarge ? 'h-60' : 'h-40'}`}>
               <defs>
                 <linearGradient id="lineFillGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#E07A5F" stopOpacity="0.35" />
                   <stop offset="100%" stopColor="#E07A5F" stopOpacity="0.02" />
                 </linearGradient>
               </defs>
-              {[0.25, 0.5, 0.75, 1].map((frac) => {
-                const gy = H - padY - frac * (H - padY * 2);
+              {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+                const gy = baselineY - frac * plotH;
                 return (
                   <line
                     key={frac}
@@ -396,6 +404,16 @@ export const StatsView: React.FC<Props> = ({
                       stroke="var(--surface)"
                       strokeWidth={2}
                     />
+                    <text
+                      x={p.x}
+                      y={H - 7}
+                      textAnchor="middle"
+                      fill={isSel ? 'var(--text)' : 'var(--muted)'}
+                      fontSize={10}
+                      fontWeight={isSel ? 700 : 500}
+                    >
+                      {p.label}
+                    </text>
                   </g>
                 );
               })}
@@ -415,22 +433,6 @@ export const StatsView: React.FC<Props> = ({
               />
             </div>
           )}
-
-          <div className="flex items-center justify-between px-1">
-            {series.map((s, i) => (
-              <button
-                key={s.label}
-                onClick={() => setActiveIndex(i)}
-                className="text-xs flex-1 text-center"
-                style={{
-                  color: i === safeIdx ? 'var(--text)' : 'var(--muted)',
-                  fontWeight: i === safeIdx ? 700 : 400,
-                }}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
         </div>
       );
     }
@@ -486,7 +488,7 @@ export const StatsView: React.FC<Props> = ({
             fontSize="13"
             fontWeight="700"
           >
-            {formatCompact(donutTotal)}
+            {formatCompact(rawDonutTotal)}
           </text>
         </svg>
 
@@ -644,26 +646,27 @@ export const StatsView: React.FC<Props> = ({
             </div>
             <div className="flex items-center gap-2 mt-0.5 flex-wrap">
               <span className="text-2xl font-bold tabular-nums">
-                {formatMoney(chartType === 'donut' ? donutTotal : totalPeriod)}
+                {formatMoney(chartType === 'donut' ? rawDonutTotal : totalPeriod)}
               </span>
-              {/* Comparativa en chiquito vs mes pasado */}
-              <span
-                className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums"
-                style={{
-                  backgroundColor:
-                    monthComparison.diffPct > 0 ? 'var(--danger-soft)' : 'var(--success-soft)',
-                  color: monthComparison.diffPct > 0 ? 'var(--danger)' : 'var(--success)',
-                }}
-                title={`Mes pasado (Nov): ${formatMoney(monthComparison.nov)}`}
-              >
-                {monthComparison.diffPct > 0 ? (
-                  <TrendingUp size={11} />
-                ) : (
-                  <TrendingDown size={11} />
-                )}
-                {monthComparison.diffPct > 0 ? '+' : ''}
-                {monthComparison.diffPct}% vs Nov
-              </span>
+              {monthComparison.nov > 0 && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums"
+                  style={{
+                    backgroundColor:
+                      monthComparison.diffPct > 0 ? 'var(--danger-soft)' : 'var(--success-soft)',
+                    color: monthComparison.diffPct > 0 ? 'var(--danger)' : 'var(--success)',
+                  }}
+                  title={`Mes pasado (${prevMonthLabel}): ${formatMoney(monthComparison.nov)}`}
+                >
+                  {monthComparison.diffPct > 0 ? (
+                    <TrendingUp size={11} />
+                  ) : (
+                    <TrendingDown size={11} />
+                  )}
+                  {monthComparison.diffPct > 0 ? '+' : ''}
+                  {monthComparison.diffPct}% vs {prevMonthLabel}
+                </span>
+              )}
             </div>
           </div>
 
@@ -734,8 +737,8 @@ export const StatsView: React.FC<Props> = ({
         {renderChartBody(false)}
       </section>
 
-      {/* Ranking de categorías con más gasto (destacado en modo barras) */}
-      {chartType === 'bar' && categoryRanking.length > 0 && (
+      {/* Ranking de categorías con más gasto */}
+      {categoryRanking.length > 0 && (
         <section className="rounded-2xl p-4 space-y-3 app-card">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold">Ranking de gastos por categoría</span>
@@ -838,18 +841,22 @@ export const StatsView: React.FC<Props> = ({
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <div className="rounded-xl p-3 space-y-1 app-subcard">
             <div style={{ color: 'var(--muted)' }}>Día más caro (mes)</div>
-            <div className="text-sm font-bold tabular-nums" style={{ color: 'var(--danger)' }}>
-              {formatDateShort(dayPatterns.topDate)}
+            <div className="text-sm font-bold tabular-nums" style={{ color: dayPatterns.topDate ? 'var(--danger)' : 'var(--muted)' }}>
+              {dayPatterns.topDate ? formatDateShort(dayPatterns.topDate) : 'Sin gastos'}
             </div>
             <div className="font-semibold tabular-nums">{formatMoney(dayPatterns.topAmount)}</div>
           </div>
 
           <div className="rounded-xl p-3 space-y-1 app-subcard">
-            <div style={{ color: 'var(--muted)' }}>Promedio {dayPatterns.priciestWeekdayName}</div>
+            <div style={{ color: 'var(--muted)' }}>
+              {dayPatterns.priciestWeekdayName ? `Promedio ${dayPatterns.priciestWeekdayName}` : 'Promedio diario'}
+            </div>
             <div className="text-sm font-bold tabular-nums" style={{ color: 'var(--accent)' }}>
               {formatMoney(dayPatterns.priciestWeekdayAvg)}
             </div>
-            <div style={{ color: 'var(--muted)' }}>Día con mayor gasto</div>
+            <div style={{ color: 'var(--muted)' }}>
+              {dayPatterns.priciestWeekdayName ? 'Día con mayor gasto' : 'Aún sin historial'}
+            </div>
           </div>
         </div>
 
@@ -863,7 +870,7 @@ export const StatsView: React.FC<Props> = ({
               </div>
               <div style={{ color: 'var(--muted)' }}>
                 {dayPatterns.zeroDays.length > 0
-                  ? `Días en $0: ${dayPatterns.zeroDays.map(formatDateShort).join(', ')}`
+                  ? `Días en $0: ${dayPatterns.zeroDays.slice(0, 6).map(formatDateShort).join(', ')}${dayPatterns.zeroDays.length > 6 ? '...' : ''}`
                   : 'Tuviste gastos todos los días del mes'}
               </div>
             </div>

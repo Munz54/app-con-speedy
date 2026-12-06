@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BarChart3, Check, Compass, Home, Plus, Share, X } from 'lucide-react';
 import type {
   AutoAppConfig,
@@ -179,6 +179,56 @@ export default function App() {
     return () => window.removeEventListener('clarity-shared-receipt', listener);
   }, []);
 
+  useEffect(() => {
+    function syncAndroidCapturedNotifications() {
+      if (!window.ClarityNative?.consumeCapturedNotifications) return;
+      try {
+        const raw = window.ClarityNative.consumeCapturedNotifications();
+        if (!raw || raw === '[]') return;
+        const items = JSON.parse(raw) as Array<{ source?: TransactionSource; text?: string }>;
+        if (!Array.isArray(items) || items.length === 0) return;
+
+        const activeSources = new Set(
+          autoApps.filter((a) => a.active).map((a) => a.sourceTag)
+        );
+
+        const toAdd: Transaction[] = [];
+        for (const item of items) {
+          const src = item.source || 'Auto · MP';
+          if (!activeSources.has(src)) continue;
+          const parsed = parseNotificationText(item.text || '', src);
+          if (parsed && parsed.amount > 0) {
+            toAdd.push({
+              id: 'tx-auto-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+              title: parsed.title,
+              amount: parsed.amount,
+              type: parsed.type,
+              expenseKind: parsed.type === 'expense' ? 'variable' : undefined,
+              category: parsed.category,
+              source: src,
+              date: parsed.date || getTodayIso(),
+            });
+          }
+        }
+
+        if (toAdd.length > 0) {
+          setTransactions((prev) => [...toAdd.reverse(), ...prev]);
+          showBanner(
+            'Captura automática',
+            '⚡',
+            `Se registraron ${toAdd.length} movimiento(s) detectados`
+          );
+        }
+      } catch {
+        // Ignorar errores de parseo
+      }
+    }
+
+    syncAndroidCapturedNotifications();
+    document.addEventListener('visibilitychange', syncAndroidCapturedNotifications);
+    return () => document.removeEventListener('visibilitychange', syncAndroidCapturedNotifications);
+  }, [autoApps]);
+
   const isIosBrowser =
     typeof window !== 'undefined' &&
     /iPad|iPhone|iPod/.test(navigator.userAgent) &&
@@ -190,6 +240,11 @@ export default function App() {
     short: string;
     text: string;
   } | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, analysisSub]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -241,8 +296,14 @@ export default function App() {
       .reduce((s, t) => s + t.amount, 0);
 
   function showBanner(app: string, short: string, text: string) {
+    if (bannerTimerRef.current) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
     setPushBanner({ app, short, text });
-    window.setTimeout(() => setPushBanner(null), 3500);
+    bannerTimerRef.current = window.setTimeout(() => {
+      setPushBanner(null);
+      bannerTimerRef.current = null;
+    }, 2800);
   }
 
   function handleNavigate(nextTab: TabKey, subTab?: 'stats' | 'budgets') {
@@ -316,6 +377,26 @@ export default function App() {
     ]);
   }
 
+  function handleDeleteGoal(goalId: string) {
+    setGoals((prev) => prev.filter((g) => g.id !== goalId));
+  }
+
+  function handleCreateBill(
+    title: string,
+    amount: number,
+    dayOfMonth: number,
+    category: ExpenseCategory
+  ) {
+    setRecurring((prev) => [
+      ...prev,
+      { id: 'r-' + Date.now(), title, amount, dayOfMonth, category, paidThisMonth: false },
+    ]);
+  }
+
+  function handleDeleteBill(billId: string) {
+    setRecurring((prev) => prev.filter((b) => b.id !== billId));
+  }
+
   function handleAddImpulse(title: string, amount: number, category: ExpenseCategory) {
     const item: ImpulseItem = {
       id: 'imp-' + Date.now(),
@@ -359,6 +440,25 @@ export default function App() {
 
   function handleDeletePlan(id: string) {
     setInstallmentPlans((prev) => prev.filter((p) => p.id !== id));
+  }
+
+  function handleAdvancePlan(id: string) {
+    const plan = installmentPlans.find((p) => p.id === id);
+    if (!plan || plan.paidCount >= plan.installments) return;
+    const nextNum = plan.paidCount + 1;
+    setInstallmentPlans((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, paidCount: nextNum } : p))
+    );
+    handleAddTransaction({
+      title: `${plan.title} (Cuota ${nextNum}/${plan.installments})`,
+      amount: plan.monthlyAmount,
+      category: plan.category,
+      type: 'expense',
+      expenseKind: 'fixed',
+      source: 'Recurrente',
+      date: getTodayIso(),
+    });
+    showBanner('Cuota registrada', '💳', `Pagaste cuota ${nextNum}/${plan.installments} de ${plan.title}`);
   }
 
   function handleRegisterSimulated(
@@ -427,7 +527,7 @@ export default function App() {
     showBanner(appLabel, short, rawNotif);
   }
 
-  function handleAddParsedReceipt(title: string, amount: number) {
+  function handleAddParsedReceipt(title: string, amount: number, date?: string) {
     if (!amount || amount <= 0) return;
     handleAddTransaction({
       title: title || 'Comprobante',
@@ -436,9 +536,9 @@ export default function App() {
       expenseKind: 'variable',
       category: guessCategory(title, 'expense'),
       source: 'Comprobante',
-      date: getTodayIso(),
+      date: date || getTodayIso(),
     });
-    showBanner('Comprobante OCR', '📄', `Guardado: ${title} (-$${amount.toLocaleString('es-AR')})`);
+    showBanner('Comprobante detectado', '📄', `Guardado: ${title} (-$${amount.toLocaleString('es-AR')})`);
   }
 
   function handleResetDemo() {
@@ -473,12 +573,15 @@ export default function App() {
               : '0 20px 50px rgba(24,23,22,0.08)',
         }}
       >
-        {/* Banner Push Notificación */}
+        {/* Snackbar flotante inferior (no tapa el header y se cierra al tocar) */}
         {pushBanner && (
-          <div className="fixed top-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[406px] z-50 animate-slide-down">
-            <div className="rounded-2xl shadow-2xl p-3 flex items-start gap-3 app-card">
+          <div
+            onClick={() => setPushBanner(null)}
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[calc(100%-28px)] max-w-[398px] z-40 animate-slide-up cursor-pointer"
+          >
+            <div className="rounded-2xl shadow-2xl p-3 flex items-center gap-3 app-card">
               <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold shrink-0"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold shrink-0"
                 style={{
                   backgroundColor: 'var(--accent-soft)',
                   color: 'var(--accent)',
@@ -491,7 +594,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold truncate">{pushBanner.app}</span>
                   <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0"
                     style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
                   >
                     <Check size={11} />
@@ -555,6 +658,7 @@ export default function App() {
               onPayBill={handlePayBill}
               onAddToGoal={handleAddToGoal}
               onCreateGoal={handleCreateGoal}
+              onDeleteGoal={handleDeleteGoal}
             />
           )}
 
@@ -629,6 +733,8 @@ export default function App() {
                   onChangeAlertThreshold={setAlertThreshold}
                   onChangeResetDay={setResetDay}
                   onPayBill={handlePayBill}
+                  onCreateBill={handleCreateBill}
+                  onDeleteBill={handleDeleteBill}
                 />
               )}
             </div>
@@ -654,6 +760,7 @@ export default function App() {
               onBuyImpulse={handleBuyImpulse}
               onRegisterSimulated={handleRegisterSimulated}
               onDeletePlan={handleDeletePlan}
+              onAdvancePlan={handleAdvancePlan}
               onSendSavedToGoal={handleSendSavedToGoal}
             />
           )}
@@ -726,6 +833,9 @@ export default function App() {
             onClose={() => setAddOpen(false)}
             onSave={handleAddTransaction}
             onSavePlan={handleAddPlan}
+            onAutoSavedReceipt={(title, amt) =>
+              showBanner('Comprobante detectado', '📄', `${title} (-$${amt.toLocaleString('es-AR')})`)
+            }
           />
         )}
 
@@ -779,6 +889,16 @@ export default function App() {
                   alt="Comprobante compartido"
                   className="w-full max-h-44 object-contain rounded-2xl app-subcard"
                 />
+              )}
+
+              {sharedReceipt.amount && Number(sharedReceipt.amount) > 0 && (
+                <div
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+                  style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+                >
+                  <Check size={14} />
+                  Monto detectado automáticamente
+                </div>
               )}
 
               <div className="space-y-2">

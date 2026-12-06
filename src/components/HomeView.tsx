@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Sun,
+  Trash2,
   TrendingUp,
 } from 'lucide-react';
 import type {
@@ -44,6 +45,7 @@ interface Props {
   onPayBill: (billId: string) => void;
   onAddToGoal: (goalId: string, amount: number) => void;
   onCreateGoal: (name: string, target: number) => void;
+  onDeleteGoal: (goalId: string) => void;
 }
 
 export const HomeView: React.FC<Props> = ({
@@ -61,6 +63,7 @@ export const HomeView: React.FC<Props> = ({
   onPayBill,
   onAddToGoal,
   onCreateGoal,
+  onDeleteGoal,
 }) => {
   const [goalFormOpen, setGoalFormOpen] = useState(false);
   const [goalName, setGoalName] = useState('');
@@ -162,7 +165,11 @@ export const HomeView: React.FC<Props> = ({
           <span>Quedan {daysLeft} días</span>
         </div>
 
-        <div className="text-3xl font-bold tracking-tight tabular-nums" style={{ color: 'var(--text)' }}>
+        <div
+          className="text-3xl font-bold tracking-tight tabular-nums"
+          style={{ color: balance < 0 ? 'var(--danger)' : 'var(--text)' }}
+        >
+          {balance < 0 ? '-' : ''}
           {formatMoney(balance)}
         </div>
 
@@ -316,8 +323,10 @@ export const HomeView: React.FC<Props> = ({
               <span style={{ color: 'var(--warning)' }}>
                 {warnings.length} {warnings.length === 1 ? 'categoría al límite' : 'categorías al límite'}
               </span>
-            ) : (
+            ) : totalBudget > 0 ? (
               `${formatMoney(totalBudget)} tope`
+            ) : (
+              <span style={{ color: 'var(--muted)' }}>Definir topes →</span>
             )}
           </div>
         </button>
@@ -460,17 +469,27 @@ export const HomeView: React.FC<Props> = ({
                     <span className="font-semibold">
                       {g.emoji} {g.name}
                     </span>
-                    <button
-                      onClick={() => onAddToGoal(g.id, 10000)}
-                      className="px-2 py-0.5 rounded-lg font-semibold"
-                      style={{
-                        backgroundColor: 'var(--accent-soft)',
-                        color: 'var(--accent)',
-                        border: '1px solid var(--accent-border)',
-                      }}
-                    >
-                      + $10k
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => onAddToGoal(g.id, 10000)}
+                        className="px-2 py-0.5 rounded-lg font-semibold"
+                        style={{
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                          border: '1px solid var(--accent-border)',
+                        }}
+                      >
+                        + $10k
+                      </button>
+                      <button
+                        onClick={() => onDeleteGoal(g.id)}
+                        className="p-1 rounded-lg app-subcard"
+                        style={{ color: 'var(--muted)' }}
+                        title="Eliminar meta"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   </div>
                   <div
                     className="w-full h-2 rounded-full overflow-hidden"

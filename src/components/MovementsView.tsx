@@ -19,6 +19,8 @@ import {
   formatMoney,
   formatMonthLabel,
   formatWorkHours,
+  getCurrentYearMonth,
+  getTodayIso,
 } from '../utils/format';
 import { DateFilterCalendar } from './DateFilterCalendar';
 
@@ -47,12 +49,14 @@ export const MovementsView: React.FC<Props> = ({
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
   const [worthFilter, setWorthFilter] = useState<'all' | 'worth' | 'regret'>('all');
   const [catFilter, setCatFilter] = useState<'Todos' | CategoryKey>('Todos');
+  const todayIso = getTodayIso();
+  const currentYM = getCurrentYearMonth();
   const [dateFilter, setDateFilter] = useState<DateFilterState>({
     mode: 'all',
-    day: '2026-12-05',
-    rangeStart: '2026-12-01',
-    rangeEnd: '2026-12-05',
-    month: '2026-12',
+    day: todayIso,
+    rangeStart: `${currentYM}-01`,
+    rangeEnd: todayIso,
+    month: currentYM,
   });
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);

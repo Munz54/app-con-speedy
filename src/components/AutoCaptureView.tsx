@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BellRing,
+  CheckCircle2,
   Download,
   FileText,
+  Loader2,
   Moon,
   RotateCcw,
+  Settings,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -14,6 +17,7 @@ import {
 import type { AutoAppConfig, Transaction, TransactionSource } from '../types';
 import { parseNotificationText } from '../utils/parser';
 import { exportTransactionsCSV, formatMoney } from '../utils/format';
+import { extractReceiptFromFile } from '../utils/receiptOcr';
 
 interface Props {
   autoApps: AutoAppConfig[];
@@ -28,7 +32,7 @@ interface Props {
     rawNotif: string,
     source: TransactionSource
   ) => void;
-  onAddParsedReceipt: (title: string, amount: number) => void;
+  onAddParsedReceipt: (title: string, amount: number, date?: string) => void;
   onResetDemo: () => void;
 }
 
@@ -44,11 +48,35 @@ export const AutoCaptureView: React.FC<Props> = ({
   onResetDemo,
 }) => {
   const [customNotif, setCustomNotif] = useState('Pagaste $11.500 en Supermercado Día');
+  const [scanning, setScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
   const [receiptPreview, setReceiptPreview] = useState<{
     fileName: string;
     merchant: string;
-    amount: number;
+    amount: string;
+    date?: string;
+    previewUrl?: string;
+    detected: boolean;
   } | null>(null);
+
+  const hasAndroidBridge =
+    typeof window !== 'undefined' && Boolean(window.ClarityNative?.openNotificationAccessSettings);
+  const [notifAccessGranted, setNotifAccessGranted] = useState(false);
+
+  useEffect(() => {
+    const checkAccess = () => {
+      if (window.ClarityNative?.isNotificationAccessEnabled) {
+        try {
+          setNotifAccessGranted(Boolean(window.ClarityNative.isNotificationAccessEnabled()));
+        } catch {
+          setNotifAccessGranted(false);
+        }
+      }
+    };
+    checkAccess();
+    document.addEventListener('visibilitychange', checkAccess);
+    return () => document.removeEventListener('visibilitychange', checkAccess);
+  }, []);
 
   function handleCustomParse() {
     const parsed = parseNotificationText(customNotif, 'Auto · MP');
@@ -56,16 +84,39 @@ export const AutoCaptureView: React.FC<Props> = ({
     onSimulateAuto('Mercado Pago', 'MP', customNotif, 'Auto · MP');
   }
 
-  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    // Extrae datos desde nombre o muestra vista previa editable lista para OCR
-    const parsed = parseNotificationText(file.name, 'Comprobante');
-    setReceiptPreview({
-      fileName: file.name,
-      merchant: parsed?.title || 'Comprobante Mercado Pago',
-      amount: parsed?.amount || 14200,
-    });
+
+    setScanning(true);
+    setScanStatus('Analizando comprobante...');
+    try {
+      const res = await extractReceiptFromFile(file, setScanStatus);
+      const parsed = res.parsed;
+      if (parsed && parsed.amount > 0) {
+        onAddParsedReceipt(parsed.title || 'Comprobante', parsed.amount, parsed.date);
+        setReceiptPreview(null);
+      } else {
+        setReceiptPreview({
+          fileName: file.name,
+          merchant: parsed?.title || 'Comprobante',
+          amount: '',
+          previewUrl: res.previewDataUrl,
+          detected: false,
+        });
+      }
+    } catch {
+      setReceiptPreview({
+        fileName: file.name,
+        merchant: 'Comprobante',
+        amount: '',
+        detected: false,
+      });
+    } finally {
+      setScanning(false);
+      setScanStatus('');
+    }
   }
 
   return (
@@ -97,7 +148,7 @@ export const AutoCaptureView: React.FC<Props> = ({
       {/* Privacidad */}
       <div
         className="rounded-2xl p-3.5 border flex items-start gap-3"
-        style={{ backgroundColor: 'var(--accent-soft)', borderColor: 'transparent' }}
+        style={{ backgroundColor: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}
       >
         <ShieldCheck size={18} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
         <div className="text-xs leading-relaxed">
@@ -110,6 +161,40 @@ export const AutoCaptureView: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Permiso nativo de Android (cuando corre como APK) */}
+      {hasAndroidBridge && (
+        <div className="rounded-2xl p-4 space-y-2.5 app-card">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs">
+              <div className="font-semibold">Permiso de notificaciones en Android</div>
+              <div style={{ color: 'var(--muted)' }}>
+                {notifAccessGranted
+                  ? 'Activo: Clarity captura tus pagos automáticamente'
+                  : 'Activalo una sola vez para leer avisos de Mercado Pago y bancos'}
+              </div>
+            </div>
+            {notifAccessGranted ? (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0"
+                style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+              >
+                <CheckCircle2 size={13} />
+                Activo
+              </span>
+            ) : (
+              <button
+                onClick={() => window.ClarityNative?.openNotificationAccessSettings?.()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold shrink-0"
+                style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+              >
+                <Settings size={13} />
+                Activar
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Idea 1: Apps financieras */}
       <div className="space-y-2">
         <div className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
@@ -118,8 +203,7 @@ export const AutoCaptureView: React.FC<Props> = ({
         {autoApps.map((app) => (
           <div
             key={app.id}
-            className="flex items-center justify-between p-3 rounded-2xl border"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            className="flex items-center justify-between p-3 rounded-2xl app-card"
           >
             <div className="flex items-center gap-3">
               <div
@@ -150,124 +234,56 @@ export const AutoCaptureView: React.FC<Props> = ({
         ))}
       </div>
 
-      {/* Probador en vivo del motor de notificaciones */}
-      <div
-        className="rounded-2xl p-4 border space-y-3"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center gap-2 text-xs font-semibold">
-          <BellRing size={15} style={{ color: 'var(--accent)' }} />
-          <span>Probar detección automática ahora</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={() =>
-              onSimulateAuto(
-                'Mercado Pago',
-                'MP',
-                'Pagaste $8.900 en Carrefour Express',
-                'Auto · MP'
-              )
-            }
-            className="p-2.5 rounded-xl border text-left text-xs transition hover:opacity-85"
-            style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-          >
-            <div className="font-semibold">Mercado Pago</div>
-            <div style={{ color: 'var(--muted)' }}>Carrefour -$8.900</div>
-          </button>
-          <button
-            onClick={() =>
-              onSimulateAuto(
-                'Brubank',
-                'B',
-                'Recibiste una transferencia de $45.000 de Lucas',
-                'Auto · Brubank'
-              )
-            }
-            className="p-2.5 rounded-xl border text-left text-xs transition hover:opacity-85"
-            style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-          >
-            <div className="font-semibold" style={{ color: 'var(--success)' }}>
-              Brubank Ingreso
-            </div>
-            <div style={{ color: 'var(--muted)' }}>Transferencia +$45k</div>
-          </button>
-        </div>
-
-        <div className="space-y-2 pt-1">
-          <label className="text-xs" style={{ color: 'var(--muted)' }}>
-            O pegá cualquier texto de notificación real:
-          </label>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={customNotif}
-              onChange={(e) => setCustomNotif(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-xl border text-xs outline-none"
-              style={{
-                backgroundColor: 'var(--bg)',
-                borderColor: 'var(--border)',
-                color: 'var(--text)',
-              }}
-            />
-            <button
-              onClick={handleCustomParse}
-              className="px-3 py-2 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center gap-1"
-              style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
-            >
-              <Sparkles size={13} />
-              Detectar
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Idea 3: Compartir / Subir comprobante */}
-      <div
-        className="rounded-2xl p-4 border space-y-3"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
+      {/* Idea 3: Compartir / Subir comprobante con OCR real */}
+      <div className="rounded-2xl p-4 space-y-3 app-card">
         <div className="flex items-center gap-2 text-xs font-semibold">
           <FileText size={15} style={{ color: 'var(--accent)' }} />
-          <span>Cargar o compartir comprobante (Idea 3)</span>
+          <span>Subir comprobante (detecta y agrega solo)</span>
         </div>
         <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-          Al instalar la app en tu celular, aparece en el menú <strong>Compartir comprobante</strong> de Mercado Pago. También podés subir una captura aquí:
+          Subí una captura o PDF de tu comprobante (o tocá <strong>Compartir comprobante</strong> desde Mercado Pago). Si detecta el monto, lo guarda automáticamente.
         </p>
 
-        <div className="grid grid-cols-2 gap-2">
-          <label
-            className="cursor-pointer py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5"
-            style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-          >
-            <Upload size={14} />
-            <span>Subir imagen/PDF</span>
-            <input type="file" accept="image/*,.pdf" className="hidden" onChange={handleFileUpload} />
-          </label>
-          <button
-            onClick={() =>
-              setReceiptPreview({
-                fileName: 'comprobante-mp.pdf',
-                merchant: 'PedidosYa · Hamburguesas',
-                amount: 14200,
-              })
-            }
-            className="py-2.5 px-3 rounded-xl text-xs font-semibold"
-            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-          >
-            Probar ejemplo
-          </button>
-        </div>
+        <label
+          className={`cursor-pointer w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 ${
+            scanning ? 'opacity-70 pointer-events-none' : ''
+          }`}
+          style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+        >
+          {scanning ? (
+            <>
+              <Loader2 size={15} className="animate-spin" />
+              <span>{scanStatus || 'Leyendo comprobante...'}</span>
+            </>
+          ) : (
+            <>
+              <Upload size={15} />
+              <span>Seleccionar imagen o PDF</span>
+            </>
+          )}
+          <input
+            type="file"
+            accept="image/*,application/pdf,.pdf"
+            className="hidden"
+            disabled={scanning}
+            onChange={handleFileUpload}
+          />
+        </label>
 
         {receiptPreview && (
           <div
             className="rounded-xl border border-dashed p-3 space-y-2 text-xs"
             style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--bg)' }}
           >
-            <div className="flex justify-between">
-              <span style={{ color: 'var(--muted)' }}>Archivo:</span>
-              <span className="font-medium truncate max-w-[160px]">{receiptPreview.fileName}</span>
+            {receiptPreview.previewUrl && (
+              <img
+                src={receiptPreview.previewUrl}
+                alt="Comprobante"
+                className="w-full max-h-32 object-contain rounded-lg app-subcard"
+              />
+            )}
+            <div style={{ color: 'var(--warning)' }} className="font-semibold">
+              No se pudo leer el monto con claridad. Ingresalo abajo:
             </div>
             <div className="flex justify-between items-center gap-2">
               <span style={{ color: 'var(--muted)' }}>Comercio:</span>
@@ -282,23 +298,28 @@ export const AutoCaptureView: React.FC<Props> = ({
               />
             </div>
             <div className="flex justify-between items-center gap-2">
-              <span style={{ color: 'var(--muted)' }}>Monto ({formatMoney(receiptPreview.amount)}):</span>
+              <span style={{ color: 'var(--muted)' }}>
+                Monto {receiptPreview.amount ? `(${formatMoney(Number(receiptPreview.amount))})` : ''}:
+              </span>
               <input
                 type="number"
+                placeholder="$ 0"
                 value={receiptPreview.amount}
                 onChange={(e) =>
                   setReceiptPreview({
                     ...receiptPreview,
-                    amount: parseInt(e.target.value, 10) || 0,
+                    amount: e.target.value,
                   })
                 }
-                className="px-2 py-1 rounded-lg border text-xs font-bold text-right outline-none w-28"
+                className="px-2 py-1 rounded-lg border text-xs font-bold text-right outline-none w-28 tabular-nums"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               />
             </div>
             <button
               onClick={() => {
-                onAddParsedReceipt(receiptPreview.merchant, receiptPreview.amount);
+                const num = parseInt(receiptPreview.amount, 10);
+                if (!num || num <= 0) return;
+                onAddParsedReceipt(receiptPreview.merchant, num, receiptPreview.date);
                 setReceiptPreview(null);
               }}
               className="w-full py-2 rounded-xl font-semibold"
@@ -310,12 +331,40 @@ export const AutoCaptureView: React.FC<Props> = ({
         )}
       </div>
 
+      {/* Probador en vivo del motor de texto */}
+      <div className="rounded-2xl p-4 space-y-3 app-card">
+        <div className="flex items-center gap-2 text-xs font-semibold">
+          <BellRing size={15} style={{ color: 'var(--accent)' }} />
+          <span>Pegar texto de aviso o comprobante</span>
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={customNotif}
+            onChange={(e) => setCustomNotif(e.target.value)}
+            placeholder="Ej. Pagaste $11.500 en Supermercado Día"
+            className="flex-1 px-3 py-2 rounded-xl border text-xs outline-none"
+            style={{
+              backgroundColor: 'var(--bg)',
+              borderColor: 'var(--border)',
+              color: 'var(--text)',
+            }}
+          />
+          <button
+            onClick={handleCustomParse}
+            className="px-3 py-2 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center gap-1"
+            style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+          >
+            <Sparkles size={13} />
+            Detectar
+          </button>
+        </div>
+      </div>
+
       {/* Respaldo y herramientas */}
-      <div
-        className="rounded-2xl p-4 border space-y-2.5"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div className="text-xs font-semibold">Respaldo de datos</div>
+      <div className="rounded-2xl p-4 space-y-2.5 app-card">
+        <div className="text-xs font-semibold">Respaldo y datos</div>
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={() => exportTransactionsCSV(transactions)}
@@ -331,7 +380,7 @@ export const AutoCaptureView: React.FC<Props> = ({
             style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--muted)' }}
           >
             <RotateCcw size={14} />
-            Restaurar demo
+            Reiniciar en $0
           </button>
         </div>
       </div>

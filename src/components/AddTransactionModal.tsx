@@ -1,33 +1,52 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import { Check, FileUp, Loader2, Sparkles, X } from 'lucide-react';
 import type {
   CategoryKey,
   ExpenseCategory,
   ExpenseKind,
   InstallmentPlan,
   Transaction,
+  TransactionSource,
   TransactionType,
 } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
 import { formatMoney, getTodayIso } from '../utils/format';
+import { extractReceiptFromFile } from '../utils/receiptOcr';
 
 interface Props {
   onClose: () => void;
   onSave: (tx: Omit<Transaction, 'id'>) => void;
   onSavePlan: (plan: Omit<InstallmentPlan, 'id'>) => void;
+  onAutoSavedReceipt?: (title: string, amount: number) => void;
 }
 
 const INSTALLMENT_OPTIONS = [1, 3, 6, 9, 12];
 
-export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePlan }) => {
+export const AddTransactionModal: React.FC<Props> = ({
+  onClose,
+  onSave,
+  onSavePlan,
+  onAutoSavedReceipt,
+}) => {
   const [type, setType] = useState<TransactionType>('expense');
   const [expenseKind, setExpenseKind] = useState<ExpenseKind>('variable');
   const [amount, setAmount] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<CategoryKey>('Comida');
   const [date, setDate] = useState(getTodayIso());
+  const [source, setSource] = useState<TransactionSource>('Manual');
   const [installments, setInstallments] = useState<number>(1);
   const [interestPct, setInterestPct] = useState<number>(0);
+
+  // Estado de lectura de comprobante
+  const [autoAddOnDetect, setAutoAddOnDetect] = useState<boolean>(true);
+  const [scanning, setScanning] = useState<boolean>(false);
+  const [scanStatus, setScanStatus] = useState<string>('');
+  const [scanFeedback, setScanFeedback] = useState<{
+    ok: boolean;
+    message: string;
+    previewUrl?: string;
+  } | null>(null);
 
   const baseAmount = Math.max(0, parseInt(amount, 10) || 0);
   const totalWithInterest =
@@ -44,6 +63,78 @@ export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePl
     }
   }
 
+  async function handleReceiptSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setScanning(true);
+    setScanFeedback(null);
+    setScanStatus('Analizando comprobante...');
+
+    try {
+      const result = await extractReceiptFromFile(file, setScanStatus);
+      const parsed = result.parsed;
+
+      if (parsed && parsed.amount > 0) {
+        const detectedType = parsed.type;
+        const detectedCat: CategoryKey =
+          detectedType === 'income'
+            ? 'Ingreso'
+            : EXPENSE_CATEGORIES.includes(parsed.category as ExpenseCategory)
+            ? parsed.category
+            : 'Otros';
+        const detectedTitle = parsed.title || 'Comprobante';
+        const detectedDate = parsed.date || getTodayIso();
+
+        setType(detectedType);
+        setAmount(String(parsed.amount));
+        setTitle(detectedTitle);
+        setCategory(detectedCat);
+        setDate(detectedDate);
+        setSource('Comprobante');
+
+        // Si tiene activado "Agregar solo al detectar" y es en 1 pago, guarda directo sin pasos extra
+        if (autoAddOnDetect && installments === 1) {
+          onSave({
+            title: detectedTitle,
+            amount: parsed.amount,
+            type: detectedType,
+            expenseKind: detectedType === 'expense' ? expenseKind : undefined,
+            category: detectedCat,
+            source: 'Comprobante',
+            date: detectedDate,
+          });
+          onAutoSavedReceipt?.(detectedTitle, parsed.amount);
+          setScanning(false);
+          onClose();
+          return;
+        }
+
+        setScanFeedback({
+          ok: true,
+          message: `Monto detectado: ${formatMoney(parsed.amount)} (${detectedTitle})`,
+          previewUrl: result.previewDataUrl,
+        });
+      } else {
+        setSource('Comprobante');
+        setScanFeedback({
+          ok: false,
+          message: 'No pudimos detectar el monto con claridad. Escribilo abajo para guardar.',
+          previewUrl: result.previewDataUrl,
+        });
+      }
+    } catch {
+      setScanFeedback({
+        ok: false,
+        message: 'No se pudo leer el archivo. Ingresá el monto manualmente.',
+      });
+    } finally {
+      setScanning(false);
+      setScanStatus('');
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!baseAmount || baseAmount <= 0) return;
@@ -57,7 +148,7 @@ export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePl
         type: 'expense',
         expenseKind: 'fixed',
         category: category as ExpenseCategory,
-        source: 'Manual',
+        source,
         date,
       });
       onSavePlan({
@@ -78,7 +169,7 @@ export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePl
         type,
         expenseKind: type === 'expense' ? expenseKind : undefined,
         category: type === 'income' ? 'Ingreso' : category,
-        source: 'Manual',
+        source,
         date,
       });
     }
@@ -106,6 +197,82 @@ export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePl
           >
             <X size={16} />
           </button>
+        </div>
+
+        {/* APARTADO: SUBIR COMPROBANTE Y DETECTAR MONTO SOLO */}
+        <div
+          className="rounded-2xl p-3 space-y-2.5 border border-dashed"
+          style={{
+            backgroundColor: 'var(--accent-soft)',
+            borderColor: 'var(--accent-border)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <label
+              className={`flex-1 cursor-pointer py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition ${
+                scanning ? 'opacity-70 pointer-events-none' : ''
+              }`}
+              style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+            >
+              {scanning ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span className="truncate">{scanStatus || 'Leyendo...'}</span>
+                </>
+              ) : (
+                <>
+                  <FileUp size={15} />
+                  <span>Subir comprobante (imagen o PDF)</span>
+                </>
+              )}
+              <input
+                type="file"
+                accept="image/*,application/pdf,.pdf"
+                className="hidden"
+                disabled={scanning}
+                onChange={handleReceiptSelected}
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
+            <span className="inline-flex items-center gap-1" style={{ color: 'var(--muted)' }}>
+              <Sparkles size={12} style={{ color: 'var(--accent)' }} />
+              Detecta monto y guarda solo
+            </span>
+            <button
+              type="button"
+              onClick={() => setAutoAddOnDetect((v) => !v)}
+              className="w-9 h-5 rounded-full p-0.5 transition shrink-0"
+              style={{ backgroundColor: autoAddOnDetect ? 'var(--accent)' : 'var(--border)' }}
+              title="Guardar automáticamente al detectar el monto"
+            >
+              <div
+                className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  autoAddOnDetect ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          {scanFeedback && (
+            <div className="rounded-xl p-2.5 space-y-2 text-xs app-card">
+              {scanFeedback.previewUrl && (
+                <img
+                  src={scanFeedback.previewUrl}
+                  alt="Vista previa comprobante"
+                  className="w-full max-h-28 object-contain rounded-lg app-subcard"
+                />
+              )}
+              <div
+                className="flex items-center gap-1.5 font-semibold"
+                style={{ color: scanFeedback.ok ? 'var(--success)' : 'var(--warning)' }}
+              >
+                {scanFeedback.ok && <Check size={14} />}
+                <span>{scanFeedback.message}</span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Gasto vs Ingreso */}
@@ -145,7 +312,6 @@ export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePl
             type="number"
             required
             min={1}
-            autoFocus
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="$ 0"
@@ -224,7 +390,6 @@ export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePl
               ))}
             </div>
 
-            {/* Bloque de interés y cálculo en tiempo real */}
             {installments > 1 && (
               <div className="rounded-2xl p-3 space-y-2.5 text-xs app-subcard">
                 <div className="flex items-center justify-between gap-2">

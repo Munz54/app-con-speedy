@@ -1,5 +1,5 @@
-import React from 'react';
-import { Bell, Calendar, CheckCircle2, Minus, Moon, Plus, Sun } from 'lucide-react';
+import React, { useState } from 'react';
+import { Bell, Calendar, CheckCircle2, Minus, Moon, Plus, Sun, Trash2 } from 'lucide-react';
 import type { BudgetMap, ExpenseCategory, RecurringBill, Transaction } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
 import { formatMoney, getCurrentYearMonth, getDaysInCurrentMonth } from '../utils/format';
@@ -18,6 +18,8 @@ interface Props {
   onChangeAlertThreshold: (val: number) => void;
   onChangeResetDay: (day: number) => void;
   onPayBill: (billId: string) => void;
+  onCreateBill: (title: string, amount: number, dayOfMonth: number, category: ExpenseCategory) => void;
+  onDeleteBill: (billId: string) => void;
 }
 
 export const BudgetsView: React.FC<Props> = ({
@@ -34,7 +36,14 @@ export const BudgetsView: React.FC<Props> = ({
   onChangeAlertThreshold,
   onChangeResetDay,
   onPayBill,
+  onCreateBill,
+  onDeleteBill,
 }) => {
+  const [billFormOpen, setBillFormOpen] = useState(false);
+  const [billTitle, setBillTitle] = useState('');
+  const [billAmount, setBillAmount] = useState('');
+  const [billDay, setBillDay] = useState('10');
+  const [billCat, setBillCat] = useState<ExpenseCategory>('Servicios');
   const monthExpenses = transactions.filter(
     (t) => t.type === 'expense' && t.date.startsWith(getCurrentYearMonth())
   );
@@ -81,13 +90,24 @@ export const BudgetsView: React.FC<Props> = ({
           </div>
           <div className="text-right">
             <div className="text-xs" style={{ color: 'var(--muted)' }}>
-              {totalRemaining >= 0 ? 'Disponible total' : 'Excedido por'}
+              {totalBudget === 0
+                ? 'Estado'
+                : totalRemaining >= 0
+                ? 'Disponible total'
+                : 'Excedido por'}
             </div>
             <div
               className="text-sm font-bold tabular-nums"
-              style={{ color: totalRemaining >= 0 ? 'var(--accent)' : 'var(--danger)' }}
+              style={{
+                color:
+                  totalBudget === 0
+                    ? 'var(--muted)'
+                    : totalRemaining >= 0
+                    ? 'var(--accent)'
+                    : 'var(--danger)',
+              }}
             >
-              {formatMoney(Math.abs(totalRemaining))}
+              {totalBudget === 0 ? 'Sin topes aún' : formatMoney(Math.abs(totalRemaining))}
             </div>
           </div>
         </div>
@@ -264,7 +284,7 @@ export const BudgetsView: React.FC<Props> = ({
 
                 <div className="flex items-center gap-1">
                   <button
-                    onClick={() => onUpdateBudget(cat, Math.max(5000, limit - 10000))}
+                    onClick={() => onUpdateBudget(cat, Math.max(0, limit - 10000))}
                     className="w-7 h-7 rounded-lg flex items-center justify-center app-subcard"
                   >
                     <Minus size={12} />
@@ -297,44 +317,148 @@ export const BudgetsView: React.FC<Props> = ({
       </div>
 
       {/* Gastos fijos mensuales */}
-      <div className="space-y-2 pt-1">
-        <div className="text-xs font-semibold uppercase tracking-wider px-0.5" style={{ color: 'var(--muted)' }}>
-          Gastos fijos del mes
-        </div>
-        {recurring.map((bill) => (
-          <div
-            key={bill.id}
-            className="rounded-2xl p-3.5 flex items-center justify-between gap-2 app-card"
+      <div className="space-y-2.5 pt-1">
+        <div className="flex items-center justify-between px-0.5">
+          <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
+            Gastos fijos del mes
+          </span>
+          <button
+            onClick={() => setBillFormOpen((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              border: '1px solid var(--accent-border)',
+            }}
           >
-            <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">{bill.title}</div>
-              <div className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}>
-                Vence día {bill.dayOfMonth} · {formatMoney(bill.amount)}
+            <Plus size={12} />
+            Agregar fijo
+          </button>
+        </div>
+
+        {billFormOpen && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const amt = parseInt(billAmount, 10);
+              const d = Math.min(31, Math.max(1, parseInt(billDay, 10) || 1));
+              if (!billTitle.trim() || !amt || amt <= 0) return;
+              onCreateBill(billTitle.trim(), amt, d, billCat);
+              setBillTitle('');
+              setBillAmount('');
+              setBillFormOpen(false);
+            }}
+            className="rounded-2xl p-3.5 space-y-2.5 app-card"
+          >
+            <div className="grid grid-cols-5 gap-2">
+              <input
+                type="text"
+                required
+                value={billTitle}
+                onChange={(e) => setBillTitle(e.target.value)}
+                placeholder="Ej. Alquiler, Internet..."
+                className="col-span-3 px-2.5 py-2 rounded-xl border text-xs outline-none"
+                style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)', color: 'var(--text)' }}
+              />
+              <input
+                type="number"
+                required
+                min={1}
+                value={billAmount}
+                onChange={(e) => setBillAmount(e.target.value)}
+                placeholder="$ Monto"
+                className="col-span-2 px-2.5 py-2 rounded-xl border text-xs font-bold outline-none tabular-nums"
+                style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)', color: 'var(--text)' }}
+              />
+            </div>
+            <div className="grid grid-cols-5 gap-2 items-center">
+              <div className="col-span-2 flex items-center gap-1.5 text-xs">
+                <span style={{ color: 'var(--muted)' }}>Día:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={billDay}
+                  onChange={(e) => setBillDay(e.target.value)}
+                  className="w-14 px-2 py-1.5 rounded-xl border text-xs font-bold text-center outline-none tabular-nums"
+                  style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                />
+              </div>
+              <select
+                value={billCat}
+                onChange={(e) => setBillCat(e.target.value as ExpenseCategory)}
+                className="col-span-3 px-2.5 py-1.5 rounded-xl border text-xs outline-none"
+                style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)', color: 'var(--text)' }}
+              >
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORY_META[c].emoji} {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2 rounded-xl text-xs font-semibold"
+              style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+            >
+              Guardar gasto fijo
+            </button>
+          </form>
+        )}
+
+        {recurring.length === 0 ? (
+          <div className="rounded-2xl p-4 text-xs app-card" style={{ color: 'var(--muted)' }}>
+            No tenés gastos fijos cargados. Tocá <strong>+ Agregar fijo</strong> para sumar alquiler, servicios o suscripciones.
+          </div>
+        ) : (
+          recurring.map((bill) => (
+            <div
+              key={bill.id}
+              className="rounded-2xl p-3.5 flex items-center justify-between gap-2 app-card"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">
+                  {CATEGORY_META[bill.category].emoji} {bill.title}
+                </div>
+                <div className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}>
+                  Vence día {bill.dayOfMonth} · {formatMoney(bill.amount)}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {bill.paidThisMonth ? (
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+                  >
+                    <CheckCircle2 size={13} />
+                    Pagado
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => onPayBill(bill.id)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold"
+                    style={{
+                      backgroundColor: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                      border: '1px solid var(--accent-border)',
+                    }}
+                  >
+                    Pagar
+                  </button>
+                )}
+                <button
+                  onClick={() => onDeleteBill(bill.id)}
+                  className="p-1.5 rounded-lg app-subcard"
+                  style={{ color: 'var(--muted)' }}
+                  title="Eliminar gasto fijo"
+                >
+                  <Trash2 size={13} />
+                </button>
               </div>
             </div>
-            {bill.paidThisMonth ? (
-              <span
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0"
-                style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
-              >
-                <CheckCircle2 size={13} />
-                Pagado
-              </span>
-            ) : (
-              <button
-                onClick={() => onPayBill(bill.id)}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  border: '1px solid var(--accent-border)',
-                }}
-              >
-                Pagar
-              </button>
-            )}
-          </div>
-        ))}
+          ))
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { DateFilterMode, DateFilterState } from '../types';
-import { FULL_MONTHS } from '../utils/format';
+import { FULL_MONTHS, getCurrentYearMonth, getTodayIso } from '../utils/format';
 
 interface Props {
   value: DateFilterState;
@@ -16,18 +16,22 @@ function pad(n: number) {
 }
 
 export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose }) => {
-  const [mode, setMode] = useState<DateFilterMode>(value.mode === 'all' ? 'day' : value.mode);
-  const [viewYear, setViewYear] = useState(2026);
-  const [viewMonth, setViewMonth] = useState(11); // 0-indexed (11 = Diciembre)
+  const now = new Date();
+  const todayIso = getTodayIso();
+  const currentYM = getCurrentYearMonth();
+  const firstOfMonthIso = `${currentYM}-01`;
 
-  const [day, setDay] = useState(value.day || '2026-12-05');
-  const [rangeStart, setRangeStart] = useState(value.rangeStart || '2026-12-01');
-  const [rangeEnd, setRangeEnd] = useState(value.rangeEnd || '2026-12-05');
-  const [month, setMonth] = useState(value.month || '2026-12');
+  const [mode, setMode] = useState<DateFilterMode>(value.mode === 'all' ? 'day' : value.mode);
+  const [viewYear, setViewYear] = useState(now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(now.getMonth());
+
+  const [day, setDay] = useState(value.day || todayIso);
+  const [rangeStart, setRangeStart] = useState(value.rangeStart || firstOfMonthIso);
+  const [rangeEnd, setRangeEnd] = useState(value.rangeEnd || todayIso);
+  const [month, setMonth] = useState(value.month || currentYM);
 
   const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  // Lunes = 0 ... Domingo = 6
   const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
 
   const cells: Array<string | null> = [];
@@ -85,11 +89,8 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div
-        className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border p-4 space-y-4 animate-slide-up"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
+    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl p-4 space-y-4 animate-slide-up app-card">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold">Filtrar por fecha</h3>
@@ -99,18 +100,14 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-xl flex items-center justify-center"
-            style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--muted)' }}
+            className="w-8 h-8 rounded-full flex items-center justify-center app-subcard"
           >
             <X size={16} />
           </button>
         </div>
 
         {/* Selector de modo */}
-        <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-xl border text-xs font-semibold"
-          style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-        >
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl text-xs font-semibold app-subcard">
           {(
             [
               ['day', 'Un día'],
@@ -124,7 +121,11 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
               className="py-2 rounded-lg transition"
               style={
                 mode === m
-                  ? { backgroundColor: 'var(--accent)', color: '#fff' }
+                  ? {
+                      backgroundColor: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                      border: '1px solid var(--accent-border)',
+                    }
                   : { color: 'var(--muted)' }
               }
             >
@@ -133,14 +134,13 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
           ))}
         </div>
 
-        {/* Vista Calendario (Día o Cadena de días) */}
+        {/* Vista Calendario */}
         {(mode === 'day' || mode === 'range') && (
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1">
               <button
                 onClick={prevMonth}
-                className="w-8 h-8 rounded-xl border flex items-center justify-center"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+                className="w-8 h-8 rounded-xl flex items-center justify-center app-subcard"
               >
                 <ChevronLeft size={16} />
               </button>
@@ -149,20 +149,16 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
               </span>
               <button
                 onClick={nextMonth}
-                className="w-8 h-8 rounded-xl border flex items-center justify-center"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+                className="w-8 h-8 rounded-xl flex items-center justify-center app-subcard"
               >
                 <ChevronRight size={16} />
               </button>
             </div>
 
             {mode === 'range' && (
-              <div
-                className="text-xs px-3 py-2 rounded-xl flex items-center justify-between"
-                style={{ backgroundColor: 'var(--surface-alt)' }}
-              >
+              <div className="text-xs px-3 py-2 rounded-xl flex items-center justify-between app-subcard">
                 <span style={{ color: 'var(--muted)' }}>Rango seleccionado:</span>
-                <span className="font-semibold">
+                <span className="font-semibold tabular-nums">
                   {rangeStart || '—'} {rangeEnd ? `→ ${rangeEnd}` : '(elegí fin)'}
                 </span>
               </div>
@@ -192,16 +188,20 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
 
                 let style: React.CSSProperties = {};
                 if (isSelectedDay || isStart || isEnd) {
-                  style = { backgroundColor: 'var(--accent)', color: '#fff', fontWeight: 700 };
+                  style = { backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)', fontWeight: 700 };
                 } else if (isInRange) {
-                  style = { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', fontWeight: 600 };
+                  style = {
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    fontWeight: 600,
+                  };
                 }
 
                 return (
                   <button
                     key={iso}
                     onClick={() => handleDayClick(iso)}
-                    className="h-9 rounded-xl text-xs transition hover:opacity-80"
+                    className="h-9 rounded-xl text-xs transition hover:opacity-80 tabular-nums"
                     style={style}
                   >
                     {dayNum}
@@ -218,16 +218,14 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
             <div className="flex items-center justify-between px-1">
               <button
                 onClick={() => setViewYear((y) => y - 1)}
-                className="w-8 h-8 rounded-xl border flex items-center justify-center"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+                className="w-8 h-8 rounded-xl flex items-center justify-center app-subcard"
               >
                 <ChevronLeft size={16} />
               </button>
-              <span className="text-sm font-bold">{viewYear}</span>
+              <span className="text-sm font-bold tabular-nums">{viewYear}</span>
               <button
                 onClick={() => setViewYear((y) => y + 1)}
-                className="w-8 h-8 rounded-xl border flex items-center justify-center"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+                className="w-8 h-8 rounded-xl flex items-center justify-center app-subcard"
               >
                 <ChevronRight size={16} />
               </button>
@@ -243,8 +241,12 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
                     className="py-2.5 rounded-xl text-xs font-semibold border transition"
                     style={
                       active
-                        ? { backgroundColor: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' }
-                        : { backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }
+                        ? {
+                            backgroundColor: 'var(--fab-bg)',
+                            color: 'var(--fab-fg)',
+                            borderColor: 'var(--fab-bg)',
+                          }
+                        : { backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)' }
                     }
                   >
                     {mName.slice(0, 3)}
@@ -259,8 +261,7 @@ export const DateFilterCalendar: React.FC<Props> = ({ value, onApply, onClose })
         <div className="grid grid-cols-2 gap-2 pt-1">
           <button
             onClick={handleClear}
-            className="py-2.5 rounded-xl text-xs font-semibold border"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+            className="py-2.5 rounded-xl text-xs font-semibold app-subcard"
           >
             Ver todas las fechas
           </button>

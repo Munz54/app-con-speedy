@@ -48,11 +48,11 @@ interface Props {
     installments: number
   ) => void;
   onDeletePlan: (id: string) => void;
+  onAdvancePlan: (id: string) => void;
   onSendSavedToGoal: (goalId: string) => void;
 }
 
-const NEXT_MONTHS = ['Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov'];
-const FUTURE_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'];
+const ALL_SHORT_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const INSTALLMENT_OPTIONS = [1, 3, 6, 9, 12];
 
 export const DecideView: React.FC<Props> = ({
@@ -74,16 +74,27 @@ export const DecideView: React.FC<Props> = ({
   onBuyImpulse,
   onRegisterSimulated,
   onDeletePlan,
+  onAdvancePlan,
   onSendSavedToGoal,
 }) => {
   const [subTab, setSubTab] = useState<'simulate' | 'radar' | 'pause'>('simulate');
 
-  // Simulador
+  // Simulador (arranca limpio en vacío)
   const [simTitle, setSimTitle] = useState('');
-  const [simAmount, setSimAmount] = useState('120000');
+  const [simAmount, setSimAmount] = useState('');
   const [simCategory, setSimCategory] = useState<ExpenseCategory>('Compras');
   const [installments, setInstallments] = useState<number>(1);
   const [interestPct, setInterestPct] = useState<number>(0);
+
+  const curMonthIdx = new Date().getMonth();
+  const nextMonthsLabels = useMemo(
+    () => Array.from({ length: 12 }, (_, i) => ALL_SHORT_MONTHS[(curMonthIdx + i) % 12]),
+    [curMonthIdx]
+  );
+  const futureMonthsLabels = useMemo(
+    () => Array.from({ length: 6 }, (_, i) => ALL_SHORT_MONTHS[(curMonthIdx + 1 + i) % 12]),
+    [curMonthIdx]
+  );
 
   // Formulario rápido 48hs
   const [newImpTitle, setNewImpTitle] = useState('');
@@ -137,23 +148,24 @@ export const DecideView: React.FC<Props> = ({
   const currentCatSpent = monthTxs
     .filter((t) => t.type === 'expense' && t.category === simCategory)
     .reduce((s, t) => s + t.amount, 0);
-  const catLimit = budgets[simCategory] || 1;
-  const currentCatPct = Math.round((currentCatSpent / catLimit) * 100);
-  const nextCatPct = Math.round(((currentCatSpent + monthlyImpact) / catLimit) * 100);
+  const hasCatLimit = budgets[simCategory] > 0;
+  const catLimit = hasCatLimit ? budgets[simCategory] : 0;
+  const currentCatPct = hasCatLimit ? Math.round((currentCatSpent / catLimit) * 100) : 0;
+  const nextCatPct = hasCatLimit ? Math.round(((currentCatSpent + monthlyImpact) / catLimit) * 100) : 0;
 
   const hoursCost = formatWorkHours(totalWithInterest, monthlyIncome, workHoursPerWeek);
-  const hourlyRate = Math.round(monthlyIncome / Math.max(1, workHoursPerWeek * 4.33));
+  const hourlyRate = Math.round((monthlyIncome || 0) / Math.max(1, workHoursPerWeek * 4.33));
 
-  // Proyección consolidada del Radar de Cuotas para los próximos 6 meses (Ene - Jun)
+  // Proyección consolidada del Radar de Cuotas para los próximos 6 meses
   const radarMonthlyTotals = useMemo(() => {
-    return FUTURE_MONTHS.map((label, monthOffset) => {
+    return futureMonthsLabels.map((label, monthOffset) => {
       const total = installmentPlans.reduce((sum, plan) => {
         const remaining = Math.max(0, plan.installments - plan.paidCount);
         return monthOffset < remaining ? sum + plan.monthlyAmount : sum;
       }, 0);
       return { label, total };
     });
-  }, [installmentPlans]);
+  }, [installmentPlans, futureMonthsLabels]);
 
   const maxRadarMonth = Math.max(...radarMonthlyTotals.map((m) => m.total), 1);
   const totalCommittedFuture = installmentPlans.reduce(
@@ -378,8 +390,8 @@ export const DecideView: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Categoría */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {/* Categoría (todas visibles sin scroll oculto) */}
+            <div className="flex flex-wrap gap-1.5">
               {EXPENSE_CATEGORIES.map((c) => (
                 <button
                   key={c}
@@ -459,53 +471,59 @@ export const DecideView: React.FC<Props> = ({
               </div>
 
               {/* Impacto en categoría */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold">
-                    {CATEGORY_META[simCategory].emoji} Límite de {simCategory}
-                  </span>
-                  <span
-                    className="font-bold tabular-nums"
-                    style={{ color: nextCatPct > 100 ? 'var(--danger)' : 'var(--accent)' }}
+              {hasCatLimit ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold">
+                      {CATEGORY_META[simCategory].emoji} Límite de {simCategory}
+                    </span>
+                    <span
+                      className="font-bold tabular-nums"
+                      style={{ color: nextCatPct > 100 ? 'var(--danger)' : 'var(--accent)' }}
+                    >
+                      {currentCatPct}% → {nextCatPct}%
+                    </span>
+                  </div>
+                  <div
+                    className="w-full h-2.5 rounded-full overflow-hidden flex"
+                    style={{ backgroundColor: 'var(--surface-alt)' }}
                   >
-                    {currentCatPct}% → {nextCatPct}%
-                  </span>
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${Math.min(100, currentCatPct)}%`,
+                        backgroundColor: 'var(--muted)',
+                      }}
+                    />
+                    <div
+                      className="h-full transition-all"
+                      style={{
+                        width: `${Math.min(
+                          100 - Math.min(100, currentCatPct),
+                          Math.max(0, nextCatPct - currentCatPct)
+                        )}%`,
+                        backgroundColor: nextCatPct > 100 ? 'var(--danger)' : 'var(--accent)',
+                      }}
+                    />
+                  </div>
+                  <p
+                    className="text-xs"
+                    style={{ color: nextCatPct > 100 ? 'var(--danger)' : 'var(--muted)' }}
+                  >
+                    {nextCatPct > 100
+                      ? `Excederías tu tope de ${simCategory} por ${formatMoney(
+                          currentCatSpent + monthlyImpact - catLimit
+                        )}.`
+                      : `Te seguirían quedando ${formatMoney(
+                          catLimit - (currentCatSpent + monthlyImpact)
+                        )} en ${simCategory}.`}
+                  </p>
                 </div>
-                <div
-                  className="w-full h-2.5 rounded-full overflow-hidden flex"
-                  style={{ backgroundColor: 'var(--surface-alt)' }}
-                >
-                  <div
-                    className="h-full"
-                    style={{
-                      width: `${Math.min(100, currentCatPct)}%`,
-                      backgroundColor: 'var(--muted)',
-                    }}
-                  />
-                  <div
-                    className="h-full transition-all"
-                    style={{
-                      width: `${Math.min(
-                        100 - Math.min(100, currentCatPct),
-                        nextCatPct - currentCatPct
-                      )}%`,
-                      backgroundColor: nextCatPct > 100 ? 'var(--danger)' : 'var(--accent)',
-                    }}
-                  />
+              ) : (
+                <div className="rounded-xl p-2.5 text-xs app-subcard" style={{ color: 'var(--muted)' }}>
+                  {CATEGORY_META[simCategory].emoji} Aún no definiste un tope mensual para <strong>{simCategory}</strong> en Límites.
                 </div>
-                <p
-                  className="text-xs"
-                  style={{ color: nextCatPct > 100 ? 'var(--danger)' : 'var(--muted)' }}
-                >
-                  {nextCatPct > 100
-                    ? `Excederías tu tope de ${simCategory} por ${formatMoney(
-                        currentCatSpent + monthlyImpact - catLimit
-                      )}.`
-                    : `Te seguirían quedando ${formatMoney(
-                        catLimit - (currentCatSpent + monthlyImpact)
-                      )} en ${simCategory}.`}
-                </p>
-              </div>
+              )}
 
               {/* Mapa de cuotas */}
               {installments > 1 && (
@@ -521,7 +539,7 @@ export const DecideView: React.FC<Props> = ({
                         className="px-3 py-2 rounded-xl text-center shrink-0 min-w-[74px] app-subcard"
                       >
                         <div className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>
-                          {NEXT_MONTHS[idx % 12]}
+                          {nextMonthsLabels[idx % 12]}
                         </div>
                         <div
                           className="text-xs font-bold mt-0.5 tabular-nums"
@@ -676,11 +694,28 @@ export const DecideView: React.FC<Props> = ({
 
                     <div className="flex items-center justify-between text-xs tabular-nums">
                       <span style={{ color: 'var(--muted)' }}>
-                        Restan {remaining} cuotas ({formatMoney(remaining * plan.monthlyAmount)})
+                        {remaining > 0
+                          ? `Restan ${remaining} cuotas (${formatMoney(remaining * plan.monthlyAmount)})`
+                          : '¡Plan completado!'}
                       </span>
-                      <span className="font-bold" style={{ color: 'var(--accent)' }}>
-                        {formatMoney(plan.monthlyAmount)} / mes
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold" style={{ color: 'var(--accent)' }}>
+                          {formatMoney(plan.monthlyAmount)} / mes
+                        </span>
+                        {remaining > 0 && (
+                          <button
+                            onClick={() => onAdvancePlan(plan.id)}
+                            className="px-2 py-1 rounded-lg font-semibold"
+                            style={{
+                              backgroundColor: 'var(--accent-soft)',
+                              color: 'var(--accent)',
+                              border: '1px solid var(--accent-border)',
+                            }}
+                          >
+                            Pagar cuota
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
