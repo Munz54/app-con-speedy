@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { ExpenseCategory, Transaction } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatCompact, formatDateShort, formatMoney } from '../utils/format';
+import { formatCompact, formatDateShort, formatMoney, getCurrentYearMonth, toIsoDate } from '../utils/format';
 
 interface Props {
   transactions: Transaction[];
@@ -54,80 +54,91 @@ export const StatsView: React.FC<Props> = ({
     [transactions]
   );
 
-  // Comparativa Mes actual (Dic 2026) vs Mes anterior (Nov 2026)
+  const currentYM = getCurrentYearMonth();
+  const prevYM = useMemo(() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }, []);
+
+  // Comparativa Mes actual vs Mes anterior
   const monthComparison = useMemo(() => {
-    const dec = expensesOnly
-      .filter((t) => t.date.startsWith('2026-12'))
+    const cur = expensesOnly
+      .filter((t) => t.date.startsWith(currentYM))
       .reduce((s, t) => s + t.amount, 0);
-    const nov = expensesOnly
-      .filter((t) => t.date.startsWith('2026-11'))
+    const prev = expensesOnly
+      .filter((t) => t.date.startsWith(prevYM))
       .reduce((s, t) => s + t.amount, 0);
-    const diffPct = nov > 0 ? Math.round(((dec - nov) / nov) * 100) : 0;
-    return { dec, nov, diffPct };
-  }, [expensesOnly]);
+    const diffPct = prev > 0 ? Math.round(((cur - prev) / prev) * 100) : 0;
+    return { dec: cur, nov: prev, diffPct };
+  }, [expensesOnly, currentYM, prevYM]);
 
   // Gastos del período activo (para Fijos/Variables, Ranking y Dona)
   const scopedExpenses = useMemo(() => {
+    const now = new Date();
     if (range === 'week') {
-      return expensesOnly.filter((t) => t.date >= '2026-11-29' && t.date <= '2026-12-05');
+      const start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      const startIso = toIsoDate(start);
+      const endIso = toIsoDate(now);
+      return expensesOnly.filter((t) => t.date >= startIso && t.date <= endIso);
     }
     if (range === 'month') {
-      return expensesOnly.filter((t) => t.date.startsWith('2026-12'));
+      return expensesOnly.filter((t) => t.date.startsWith(currentYM));
     }
-    return expensesOnly.filter((t) => t.date >= '2026-07-01');
-  }, [expensesOnly, range]);
+    const yearStart = new Date(now);
+    yearStart.setMonth(now.getMonth() - 5);
+    return expensesOnly.filter((t) => t.date >= toIsoDate(yearStart));
+  }, [expensesOnly, range, currentYM]);
 
   // Series temporales reales
   const series = useMemo(() => {
     const filterCat = (list: Transaction[]) =>
       selectedCat === 'Todos' ? list : list.filter((t) => t.category === selectedCat);
+    const list = filterCat(expensesOnly);
+    const now = new Date();
 
     if (range === 'week') {
-      const days = [
-        { iso: '2026-11-29', label: 'Dom' },
-        { iso: '2026-11-30', label: 'Lun' },
-        { iso: '2026-12-01', label: 'Mar' },
-        { iso: '2026-12-02', label: 'Mié' },
-        { iso: '2026-12-03', label: 'Jue' },
-        { iso: '2026-12-04', label: 'Vie' },
-        { iso: '2026-12-05', label: 'Hoy' },
-      ];
-      const list = filterCat(expensesOnly);
-      return days.map((d) => ({
-        label: d.label,
-        value: list.filter((t) => t.date === d.iso).reduce((s, t) => s + t.amount, 0),
-      }));
+      return Array.from({ length: 7 }).map((_, idx) => {
+        const d = new Date(now);
+        d.setDate(now.getDate() - (6 - idx));
+        const iso = toIsoDate(d);
+        return {
+          label: idx === 6 ? 'Hoy' : WEEKDAY_NAMES[d.getDay()].slice(0, 3),
+          value: list.filter((t) => t.date === iso).reduce((s, t) => s + t.amount, 0),
+        };
+      });
     }
 
     if (range === 'month') {
-      // Días de Diciembre hasta hoy (01 al 05 Dic)
-      const days = [
-        { iso: '2026-12-01', label: '01 Dic' },
-        { iso: '2026-12-02', label: '02 Dic' },
-        { iso: '2026-12-03', label: '03 Dic' },
-        { iso: '2026-12-04', label: '04 Dic' },
-        { iso: '2026-12-05', label: '05 Dic' },
+      const weeks = [
+        { label: 'Sem 1', start: 1, end: 7 },
+        { label: 'Sem 2', start: 8, end: 14 },
+        { label: 'Sem 3', start: 15, end: 21 },
+        { label: 'Sem 4', start: 22, end: 31 },
       ];
-      const list = filterCat(expensesOnly);
-      return days.map((d) => ({
-        label: d.label,
-        value: list.filter((t) => t.date === d.iso).reduce((s, t) => s + t.amount, 0),
-      }));
+      return weeks.map((w) => {
+        const sIso = `${currentYM}-${String(w.start).padStart(2, '0')}`;
+        const eIso = `${currentYM}-${String(w.end).padStart(2, '0')}`;
+        return {
+          label: w.label,
+          value: list
+            .filter((t) => t.date >= sIso && t.date <= eIso)
+            .reduce((s, t) => s + t.amount, 0),
+        };
+      });
     }
 
-    const months = [
-      { ym: '2026-08', label: 'Ago' },
-      { ym: '2026-09', label: 'Sep' },
-      { ym: '2026-10', label: 'Oct' },
-      { ym: '2026-11', label: 'Nov' },
-      { ym: '2026-12', label: 'Dic' },
-    ];
-    const list = filterCat(expensesOnly);
-    return months.map((m) => ({
-      label: m.label,
-      value: list.filter((t) => t.date.startsWith(m.ym)).reduce((s, t) => s + t.amount, 0),
-    }));
-  }, [expensesOnly, range, selectedCat]);
+    const shortM = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    return Array.from({ length: 6 }).map((_, idx) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      return {
+        label: shortM[d.getMonth()],
+        value: list.filter((t) => t.date.startsWith(ym)).reduce((s, t) => s + t.amount, 0),
+      };
+    });
+  }, [expensesOnly, range, selectedCat, currentYM]);
 
   // Ranking por categoría (para Barras y Dona)
   const categoryRanking = useMemo(() => {

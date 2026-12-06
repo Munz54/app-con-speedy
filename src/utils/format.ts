@@ -57,6 +57,20 @@ export function toIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+export function getTodayIso(): string {
+  return toIsoDate(new Date());
+}
+
+export function getCurrentYearMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getDaysInCurrentMonth(): number {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+}
+
 export function exportTransactionsCSV(transactions: Transaction[]): void {
   const header = ['Fecha', 'Descripción', 'Categoría', 'Tipo', 'Monto', 'Origen'];
   const rows = transactions.map((t) => [

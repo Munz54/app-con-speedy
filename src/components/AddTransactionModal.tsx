@@ -9,7 +9,7 @@ import type {
   TransactionType,
 } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatMoney } from '../utils/format';
+import { formatMoney, getTodayIso } from '../utils/format';
 
 interface Props {
   onClose: () => void;
@@ -25,7 +25,7 @@ export const AddTransactionModal: React.FC<Props> = ({ onClose, onSave, onSavePl
   const [amount, setAmount] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<CategoryKey>('Comida');
-  const [date, setDate] = useState('2026-12-05');
+  const [date, setDate] = useState(getTodayIso());
   const [installments, setInstallments] = useState<number>(1);
   const [interestPct, setInterestPct] = useState<number>(0);
 

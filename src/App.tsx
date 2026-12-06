@@ -32,7 +32,9 @@ import { DecideView } from './components/DecideView';
 import { AutoCaptureView } from './components/AutoCaptureView';
 import { AddTransactionModal } from './components/AddTransactionModal';
 
-const STORAGE_KEY = 'clarity_gastos_state_v3';
+import { getCurrentYearMonth, getTodayIso } from './utils/format';
+
+const STORAGE_KEY = 'clarity_gastos_state_v4';
 
 interface SavedState {
   transactions: Transaction[];
@@ -64,7 +66,7 @@ function loadInitialState(): SavedState {
         recurring: parsed.recurring ?? INITIAL_RECURRING,
         impulses: parsed.impulses ?? INITIAL_IMPULSES,
         installmentPlans: parsed.installmentPlans ?? INITIAL_INSTALLMENT_PLANS,
-        savedByImpulse: parsed.savedByImpulse ?? 42000,
+        savedByImpulse: parsed.savedByImpulse ?? 0,
         workHoursEnabled: parsed.workHoursEnabled ?? true,
         workHoursPerWeek: parsed.workHoursPerWeek ?? 40,
         theme: parsed.theme ?? 'dark',
@@ -84,7 +86,7 @@ function loadInitialState(): SavedState {
     recurring: INITIAL_RECURRING,
     impulses: INITIAL_IMPULSES,
     installmentPlans: INITIAL_INSTALLMENT_PLANS,
-    savedByImpulse: 42000,
+    savedByImpulse: 0,
     workHoursEnabled: true,
     workHoursPerWeek: 40,
     theme: 'dark',
@@ -166,10 +168,11 @@ export default function App() {
     resetDay,
   ]);
 
+  const currentYM = getCurrentYearMonth();
   const monthlyIncome =
     transactions
-      .filter((t) => t.type === 'income' && t.date.startsWith('2026-12'))
-      .reduce((s, t) => s + t.amount, 0) || 920000;
+      .filter((t) => t.type === 'income' && t.date.startsWith(currentYM))
+      .reduce((s, t) => s + t.amount, 0);
 
   function showBanner(app: string, short: string, text: string) {
     setPushBanner({ app, short, text });
@@ -227,7 +230,7 @@ export default function App() {
       type: 'expense',
       expenseKind: 'fixed',
       source: 'Recurrente',
-      date: '2026-12-05',
+      date: getTodayIso(),
     });
     showBanner('Gasto fijo', '✓', `Registrado: ${bill.title}`);
   }
@@ -238,6 +241,13 @@ export default function App() {
         g.id === goalId ? { ...g, current: Math.min(g.target, g.current + amount) } : g
       )
     );
+  }
+
+  function handleCreateGoal(name: string, target: number) {
+    setGoals((prev) => [
+      ...prev,
+      { id: 'g-' + Date.now(), name, emoji: '🎯', current: 0, target },
+    ]);
   }
 
   function handleAddImpulse(title: string, amount: number, category: ExpenseCategory) {
@@ -272,7 +282,7 @@ export default function App() {
       type: 'expense',
       expenseKind: 'variable',
       source: 'Manual',
-      date: '2026-12-05',
+      date: getTodayIso(),
     });
     showBanner('Compra registrada', '✓', `${item.title} agregado a tus gastos`);
   }
@@ -304,7 +314,7 @@ export default function App() {
       type: 'expense',
       expenseKind: installments > 1 ? 'fixed' : 'variable',
       source: 'Manual',
-      date: '2026-12-05',
+      date: getTodayIso(),
     });
 
     if (installments > 1) {
@@ -317,7 +327,7 @@ export default function App() {
         installments,
         monthlyAmount: monthlyImpact,
         paidCount: 1,
-        startDate: '2026-12-05',
+        startDate: getTodayIso(),
       });
     }
 
@@ -346,7 +356,7 @@ export default function App() {
       expenseKind: parsed.type === 'expense' ? 'variable' : undefined,
       category: parsed.category,
       source: parsed.source,
-      date: '2026-12-05',
+      date: getTodayIso(),
     });
     showBanner(appLabel, short, rawNotif);
   }
@@ -360,7 +370,7 @@ export default function App() {
       expenseKind: 'variable',
       category: guessCategory(title, 'expense'),
       source: 'Comprobante',
-      date: '2026-12-05',
+      date: getTodayIso(),
     });
     showBanner('Comprobante OCR', '📄', `Guardado: ${title} (-$${amount.toLocaleString('es-AR')})`);
   }
@@ -373,10 +383,10 @@ export default function App() {
     setRecurring(INITIAL_RECURRING);
     setImpulses(INITIAL_IMPULSES);
     setInstallmentPlans(INITIAL_INSTALLMENT_PLANS);
-    setSavedByImpulse(42000);
+    setSavedByImpulse(0);
     setAlertThreshold(80);
     setResetDay(1);
-    showBanner('Clarity', '↺', 'Datos de ejemplo restaurados');
+    showBanner('Clarity', '↺', 'App reiniciada en $0');
   }
 
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
@@ -431,7 +441,7 @@ export default function App() {
         )}
 
         {/* Pantalla activa */}
-        <main className="flex-1 px-4 pt-4 pb-24">
+        <main className="flex-1 px-4 safe-top pb-28">
           {tab === 'home' && (
             <HomeView
               transactions={transactions}
@@ -447,6 +457,7 @@ export default function App() {
               onNavigate={handleNavigate}
               onPayBill={handlePayBill}
               onAddToGoal={handleAddToGoal}
+              onCreateGoal={handleCreateGoal}
             />
           )}
 
@@ -567,7 +578,7 @@ export default function App() {
 
         {/* Barra de navegación inferior: súper limpia (3 pilares + botón "+") */}
         <nav
-          className="fixed sm:sticky bottom-0 left-1/2 sm:left-0 -translate-x-1/2 sm:translate-x-0 w-full max-w-[430px] border-t px-5 py-2.5 flex items-center justify-between z-30"
+          className="fixed sm:sticky bottom-0 left-1/2 sm:left-0 -translate-x-1/2 sm:translate-x-0 w-full max-w-[430px] border-t px-5 pt-2.5 safe-bottom flex items-center justify-between z-30"
           style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)' }}
         >
           <button

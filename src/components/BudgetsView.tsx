@@ -2,7 +2,7 @@ import React from 'react';
 import { Bell, Calendar, CheckCircle2, Minus, Moon, Plus, Sun } from 'lucide-react';
 import type { BudgetMap, ExpenseCategory, RecurringBill, Transaction } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatMoney } from '../utils/format';
+import { formatMoney, getCurrentYearMonth, getDaysInCurrentMonth } from '../utils/format';
 
 interface Props {
   transactions: Transaction[];
@@ -36,12 +36,12 @@ export const BudgetsView: React.FC<Props> = ({
   onPayBill,
 }) => {
   const monthExpenses = transactions.filter(
-    (t) => t.type === 'expense' && t.date.startsWith('2026-12')
+    (t) => t.type === 'expense' && t.date.startsWith(getCurrentYearMonth())
   );
 
   // Cálculo del porcentaje del mes transcurrido según el día de reinicio
-  const todayDay = 5;
-  const totalDays = 31;
+  const todayDay = new Date().getDate();
+  const totalDays = getDaysInCurrentMonth();
   const daysElapsed =
     todayDay >= resetDay
       ? todayDay - resetDay + 1
@@ -253,9 +253,11 @@ export const BudgetsView: React.FC<Props> = ({
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span
                   className="font-semibold tabular-nums"
-                  style={{ color: diff >= 0 ? 'var(--muted)' : 'var(--danger)' }}
+                  style={{ color: limit === 0 ? 'var(--muted)' : diff >= 0 ? 'var(--muted)' : 'var(--danger)' }}
                 >
-                  {diff >= 0
+                  {limit === 0
+                    ? 'Sin tope definido'
+                    : diff >= 0
                     ? `Quedan ${formatMoney(diff)}`
                     : `Excedido por ${formatMoney(Math.abs(diff))}`}
                 </span>

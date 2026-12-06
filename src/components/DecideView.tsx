@@ -21,7 +21,7 @@ import type {
   Transaction,
 } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatMoney, formatWorkHours } from '../utils/format';
+import { formatMoney, formatWorkHours, getCurrentYearMonth, getDaysInCurrentMonth } from '../utils/format';
 
 interface Props {
   transactions: Transaction[];
@@ -90,16 +90,17 @@ export const DecideView: React.FC<Props> = ({
   const [newImpAmount, setNewImpAmount] = useState('');
   const [newImpCat, setNewImpCat] = useState<ExpenseCategory>('Compras');
 
+  const currentYM = getCurrentYearMonth();
   const monthTxs = useMemo(
-    () => transactions.filter((t) => t.date.startsWith('2026-12')),
-    [transactions]
+    () => transactions.filter((t) => t.date.startsWith(currentYM)),
+    [transactions, currentYM]
   );
 
   const monthlyIncome = useMemo(
     () =>
       monthTxs
         .filter((t) => t.type === 'income')
-        .reduce((s, t) => s + t.amount, 0) || 920000,
+        .reduce((s, t) => s + t.amount, 0),
     [monthTxs]
   );
   const monthlyExpense = useMemo(
@@ -110,8 +111,8 @@ export const DecideView: React.FC<Props> = ({
     [monthTxs]
   );
 
-  const todayDay = 5;
-  const totalDays = 31;
+  const todayDay = new Date().getDate();
+  const totalDays = getDaysInCurrentMonth();
   const daysElapsed =
     todayDay >= resetDay
       ? todayDay - resetDay + 1

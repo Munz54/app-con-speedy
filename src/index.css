@@ -98,6 +98,14 @@ button:active {
   border: 1px solid var(--border);
 }
 
+.safe-top {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px);
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

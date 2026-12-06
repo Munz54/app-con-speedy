@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDownRight,
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Coffee,
   Moon,
+  Plus,
   Search,
   Sun,
   TrendingUp,
@@ -20,7 +21,13 @@ import type {
   Transaction,
 } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatDateShort, formatMoney } from '../utils/format';
+import {
+  formatDateShort,
+  formatMoney,
+  formatMonthLabel,
+  getCurrentYearMonth,
+  getDaysInCurrentMonth,
+} from '../utils/format';
 
 interface Props {
   transactions: Transaction[];
@@ -36,6 +43,7 @@ interface Props {
   onNavigate: (tab: TabKey, subTab?: 'stats' | 'budgets') => void;
   onPayBill: (billId: string) => void;
   onAddToGoal: (goalId: string, amount: number) => void;
+  onCreateGoal: (name: string, target: number) => void;
 }
 
 export const HomeView: React.FC<Props> = ({
@@ -52,10 +60,15 @@ export const HomeView: React.FC<Props> = ({
   onNavigate,
   onPayBill,
   onAddToGoal,
+  onCreateGoal,
 }) => {
-  const currentMonth = '2026-12';
-  const todayDay = 5;
-  const totalDaysInMonth = 31;
+  const [goalFormOpen, setGoalFormOpen] = useState(false);
+  const [goalName, setGoalName] = useState('');
+  const [goalTarget, setGoalTarget] = useState('');
+
+  const currentMonth = getCurrentYearMonth();
+  const todayDay = new Date().getDate();
+  const totalDaysInMonth = getDaysInCurrentMonth();
 
   // Días transcurridos y restantes según el día de reinicio del ciclo
   const daysElapsed =
@@ -114,7 +127,7 @@ export const HomeView: React.FC<Props> = ({
       <header className="flex items-center justify-between pt-0.5 pb-0.5">
         <div>
           <p className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
-            Diciembre 2026
+            {formatMonthLabel(currentMonth)}
           </p>
           <h1 className="text-xl font-bold tracking-tight">Clarity</h1>
         </div>
@@ -222,7 +235,7 @@ export const HomeView: React.FC<Props> = ({
           )}
         </div>
 
-        {lastTx && (
+        {lastTx ? (
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl flex items-center justify-center text-base shrink-0 app-subcard">
@@ -243,6 +256,10 @@ export const HomeView: React.FC<Props> = ({
               {formatMoney(lastTx.amount)}
             </div>
           </div>
+        ) : (
+          <p className="text-xs" style={{ color: 'var(--muted)' }}>
+            Todavía no cargaste movimientos. Tocá el botón <strong>+</strong> abajo para registrar tu primer ingreso o gasto.
+          </p>
         )}
 
         <button
@@ -366,55 +383,115 @@ export const HomeView: React.FC<Props> = ({
       <section className="rounded-2xl p-4 space-y-3 app-card">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold">Metas de ahorro</span>
-          <button
-            onClick={() => onNavigate('analysis', 'stats')}
-            className="inline-flex items-center gap-1 text-xs font-semibold"
-            style={{ color: 'var(--accent)' }}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setGoalFormOpen((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                border: '1px solid var(--accent-border)',
+              }}
+            >
+              <Plus size={12} />
+              Nueva
+            </button>
+            <button
+              onClick={() => onNavigate('analysis', 'stats')}
+              className="inline-flex items-center gap-1 text-xs font-semibold"
+              style={{ color: 'var(--accent)' }}
+            >
+              <TrendingUp size={13} />
+              Gráficos
+            </button>
+          </div>
+        </div>
+
+        {goalFormOpen && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const t = parseInt(goalTarget, 10);
+              if (!goalName.trim() || !t || t <= 0) return;
+              onCreateGoal(goalName.trim(), t);
+              setGoalName('');
+              setGoalTarget('');
+              setGoalFormOpen(false);
+            }}
+            className="grid grid-cols-5 gap-2 p-2.5 rounded-xl app-subcard"
           >
-            <TrendingUp size={13} />
-            Ver gráficos
-          </button>
-        </div>
-        <div className="space-y-3">
-          {goals.map((g) => {
-            const pct = Math.min(100, Math.round((g.current / g.target) * 100));
-            return (
-              <div key={g.id} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold">
-                    {g.emoji} {g.name}
-                  </span>
-                  <button
-                    onClick={() => onAddToGoal(g.id, 10000)}
-                    className="px-2 py-0.5 rounded-lg font-semibold"
-                    style={{
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--accent)',
-                      border: '1px solid var(--accent-border)',
-                    }}
-                  >
-                    + $10k
-                  </button>
-                </div>
-                <div
-                  className="w-full h-2 rounded-full overflow-hidden"
-                  style={{ backgroundColor: 'var(--surface-alt)' }}
-                >
+            <input
+              type="text"
+              value={goalName}
+              onChange={(e) => setGoalName(e.target.value)}
+              placeholder="Ej. Vacaciones"
+              className="col-span-3 px-2.5 py-1.5 rounded-lg border text-xs outline-none"
+              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}
+            />
+            <input
+              type="number"
+              value={goalTarget}
+              onChange={(e) => setGoalTarget(e.target.value)}
+              placeholder="$ Meta"
+              className="col-span-2 px-2.5 py-1.5 rounded-lg border text-xs font-bold outline-none tabular-nums"
+              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}
+            />
+            <button
+              type="submit"
+              className="col-span-5 py-1.5 rounded-lg text-xs font-semibold"
+              style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+            >
+              Crear meta
+            </button>
+          </form>
+        )}
+
+        {goals.length === 0 ? (
+          <p className="text-xs" style={{ color: 'var(--muted)' }}>
+            Todavía no creaste metas de ahorro. Tocá <strong>+ Nueva</strong> para agregar tu primer objetivo.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {goals.map((g) => {
+              const pct = Math.min(100, Math.round((g.current / g.target) * 100));
+              return (
+                <div key={g.id} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold">
+                      {g.emoji} {g.name}
+                    </span>
+                    <button
+                      onClick={() => onAddToGoal(g.id, 10000)}
+                      className="px-2 py-0.5 rounded-lg font-semibold"
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                        border: '1px solid var(--accent-border)',
+                      }}
+                    >
+                      + $10k
+                    </button>
+                  </div>
                   <div
-                    className="h-full rounded-full transition-all"
-                    style={{ width: `${pct}%`, backgroundColor: 'var(--accent)' }}
-                  />
+                    className="w-full h-2 rounded-full overflow-hidden"
+                    style={{ backgroundColor: 'var(--surface-alt)' }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${pct}%`, backgroundColor: 'var(--accent)' }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs tabular-nums" style={{ color: 'var(--muted)' }}>
+                    <span>{formatMoney(g.current)}</span>
+                    <span>
+                      {pct}% de {formatMoney(g.target)}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-xs tabular-nums" style={{ color: 'var(--muted)' }}>
-                  <span>{formatMoney(g.current)}</span>
-                  <span>
-                    {pct}% de {formatMoney(g.target)}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );
