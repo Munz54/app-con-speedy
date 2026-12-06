@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { AlertTriangle, Check, FileUp, Loader2, Mic, MicOff, Sparkles, X } from 'lucide-react';
 import type {
   ExpenseCategory,
@@ -335,10 +336,20 @@ export const AddTransactionModal: React.FC<Props> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <form
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <motion.form
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
         onSubmit={handleSubmit}
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-4 animate-slide-up app-card"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-4 app-card"
       >
         <div
           className="w-10 h-1 rounded-full mx-auto sm:hidden"
@@ -792,7 +803,7 @@ export const AddTransactionModal: React.FC<Props> = ({
             ? `Guardar en ${installments} cuotas`
             : 'Guardar gasto'}
         </button>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 };

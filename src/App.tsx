@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { BarChart3, Check, Compass, Home, Plus, Undo2, X } from 'lucide-react';
 import type {
   AutoAppConfig,
@@ -38,6 +39,7 @@ import { WeeklySummaryModal } from './components/WeeklySummaryModal';
 import { formatMoney, getTodayIso, parseMoneyInput, roundMoney } from './utils/format';
 
 const STORAGE_KEY = 'clarity_gastos_state_v6';
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 interface SavedState {
   transactions: Transaction[];
@@ -597,165 +599,204 @@ export default function App() {
         }}
       >
         {/* Snackbar flotante inferior con botón de Deshacer o Ver resumen */}
-        {pushBanner && (
-          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[calc(100%-28px)] max-w-[398px] z-40 animate-slide-up">
-            <div className="rounded-2xl shadow-2xl p-3 flex items-center gap-3 app-card">
-              <div
-                onClick={() => setPushBanner(null)}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  border: '1px solid var(--accent-border)',
-                }}
-              >
-                {pushBanner.short}
-              </div>
-              <div onClick={() => setPushBanner(null)} className="min-w-0 flex-1 cursor-pointer">
-                <div className="text-xs font-bold truncate">{pushBanner.app}</div>
-                <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
-                  {pushBanner.text}
-                </p>
-              </div>
-              {pushBanner.actionLabel && pushBanner.onAction ? (
-                <button
-                  onClick={pushBanner.onAction}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0"
-                  style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
-                >
-                  {pushBanner.actionLabel === 'Deshacer' && <Undo2 size={12} />}
-                  <span>{pushBanner.actionLabel}</span>
-                </button>
-              ) : (
-                <span
+        <AnimatePresence>
+          {pushBanner && (
+            <motion.div
+              key="push-banner"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+              className="fixed bottom-20 inset-x-0 mx-auto w-[calc(100%-28px)] max-w-[398px] z-40"
+            >
+              <div className="rounded-2xl shadow-2xl p-3 flex items-center gap-3 app-card">
+                <div
                   onClick={() => setPushBanner(null)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer"
-                  style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    border: '1px solid var(--accent-border)',
+                  }}
                 >
-                  <Check size={11} />
-                  Listo
-                </span>
-              )}
-            </div>
-          </div>
-        )}
+                  {pushBanner.short}
+                </div>
+                <div onClick={() => setPushBanner(null)} className="min-w-0 flex-1 cursor-pointer">
+                  <div className="text-xs font-bold truncate">{pushBanner.app}</div>
+                  <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
+                    {pushBanner.text}
+                  </p>
+                </div>
+                {pushBanner.actionLabel && pushBanner.onAction ? (
+                  <button
+                    onClick={pushBanner.onAction}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0"
+                    style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+                  >
+                    {pushBanner.actionLabel === 'Deshacer' && <Undo2 size={12} />}
+                    <span>{pushBanner.actionLabel}</span>
+                  </button>
+                ) : (
+                  <span
+                    onClick={() => setPushBanner(null)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer"
+                    style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+                  >
+                    <Check size={11} />
+                    Listo
+                  </span>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Pantalla activa */}
         <main className="flex-1 px-4 safe-top pb-28">
-          {tab === 'home' && (
-            <HomeView
-              transactions={transactions}
-              budgets={budgets}
-              autoApps={autoApps}
-              recurring={recurring}
-              alertEnabled={alertEnabled}
-              alertThreshold={alertThreshold}
-              resetDay={resetDay}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenWeeklySummary={() => setWeeklySummaryOpen(true)}
-              onUndoLastExpense={handleUndoLastExpense}
-              onNavigate={handleNavigate}
-              onPayBill={handlePayBill}
-            />
-          )}
-
-          {tab === 'movements' && (
-            <MovementsView
-              transactions={transactions}
-              onBack={() => setTab('home')}
-              onDelete={handleDeleteTransaction}
-              onUpdateTransaction={handleUpdateTransaction}
-            />
-          )}
-
-          {tab === 'analysis' && (
-            <div className="space-y-4">
-              {/* Selector limpio Resumen | Límites */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl text-xs font-semibold app-card">
-                <button
-                  onClick={() => setAnalysisSub('stats')}
-                  className="py-2 rounded-xl transition"
-                  style={
-                    analysisSub === 'stats'
-                      ? {
-                          backgroundColor: 'var(--accent-soft)',
-                          color: 'var(--accent)',
-                          border: '1px solid var(--accent-border)',
-                        }
-                      : { color: 'var(--muted)' }
-                  }
-                >
-                  Resumen y gráficos
-                </button>
-                <button
-                  onClick={() => setAnalysisSub('budgets')}
-                  className="py-2 rounded-xl transition"
-                  style={
-                    analysisSub === 'budgets'
-                      ? {
-                          backgroundColor: 'var(--accent-soft)',
-                          color: 'var(--accent)',
-                          border: '1px solid var(--accent-border)',
-                        }
-                      : { color: 'var(--muted)' }
-                  }
-                >
-                  Límites y topes
-                </button>
-              </div>
-
-              {analysisSub === 'stats' ? (
-                <StatsView
-                  transactions={transactions}
-                  onOpenSettings={() => setSettingsOpen(true)}
-                  onGoBudgets={() => setAnalysisSub('budgets')}
-                />
-              ) : (
-                <BudgetsView
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={tab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.17, ease: EASE_OUT }}
+            >
+              {tab === 'home' && (
+                <HomeView
                   transactions={transactions}
                   budgets={budgets}
+                  autoApps={autoApps}
                   recurring={recurring}
                   alertEnabled={alertEnabled}
                   alertThreshold={alertThreshold}
                   resetDay={resetDay}
                   onOpenSettings={() => setSettingsOpen(true)}
-                  onUpdateBudget={handleUpdateBudget}
-                  onToggleAlert={() => setAlertEnabled((v) => !v)}
-                  onChangeAlertThreshold={setAlertThreshold}
-                  onChangeResetDay={setResetDay}
+                  onOpenWeeklySummary={() => setWeeklySummaryOpen(true)}
+                  onUndoLastExpense={handleUndoLastExpense}
+                  onNavigate={handleNavigate}
                   onPayBill={handlePayBill}
-                  onCreateBill={handleCreateBill}
-                  onDeleteBill={handleDeleteBill}
                 />
               )}
-            </div>
-          )}
 
-          {tab === 'decide' && (
-            <DecideView
-              transactions={transactions}
-              budgets={budgets}
-              installmentPlans={installmentPlans}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onRegisterSimulated={handleRegisterSimulated}
-              onRegisterMeetingShare={handleRegisterMeetingShare}
-              onDeletePlan={handleDeletePlan}
-              onAdvancePlan={handleAdvancePlan}
-            />
-          )}
+              {tab === 'movements' && (
+                <MovementsView
+                  transactions={transactions}
+                  onBack={() => setTab('home')}
+                  onDelete={handleDeleteTransaction}
+                  onUpdateTransaction={handleUpdateTransaction}
+                />
+              )}
 
-          {tab === 'auto' && (
-            <AutoCaptureView
-              autoApps={autoApps}
-              transactions={transactions}
-              onBack={() => setTab('home')}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onToggleApp={handleToggleApp}
-              onSimulateAuto={handleSimulateAuto}
-              onAddParsedReceipt={handleAddParsedReceipt}
-              onResetDemo={handleResetDemo}
-            />
-          )}
+              {tab === 'analysis' && (
+                <div className="space-y-4">
+                  {/* Selector limpio Resumen | Límites */}
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl text-xs font-semibold app-card">
+                    <button
+                      onClick={() => setAnalysisSub('stats')}
+                      className="relative py-2 rounded-xl transition-colors"
+                      style={{
+                        color: analysisSub === 'stats' ? 'var(--accent)' : 'var(--muted)',
+                      }}
+                    >
+                      {analysisSub === 'stats' && (
+                        <motion.span
+                          layoutId="analysisSubPill"
+                          transition={{ duration: 0.18, ease: EASE_OUT }}
+                          className="absolute inset-0 rounded-xl"
+                          style={{
+                            backgroundColor: 'var(--accent-soft)',
+                            border: '1px solid var(--accent-border)',
+                          }}
+                        />
+                      )}
+                      <span className="relative z-10">Resumen y gráficos</span>
+                    </button>
+                    <button
+                      onClick={() => setAnalysisSub('budgets')}
+                      className="relative py-2 rounded-xl transition-colors"
+                      style={{
+                        color: analysisSub === 'budgets' ? 'var(--accent)' : 'var(--muted)',
+                      }}
+                    >
+                      {analysisSub === 'budgets' && (
+                        <motion.span
+                          layoutId="analysisSubPill"
+                          transition={{ duration: 0.18, ease: EASE_OUT }}
+                          className="absolute inset-0 rounded-xl"
+                          style={{
+                            backgroundColor: 'var(--accent-soft)',
+                            border: '1px solid var(--accent-border)',
+                          }}
+                        />
+                      )}
+                      <span className="relative z-10">Límites y topes</span>
+                    </button>
+                  </div>
+
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={analysisSub}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.16, ease: EASE_OUT }}
+                    >
+                      {analysisSub === 'stats' ? (
+                        <StatsView
+                          transactions={transactions}
+                          onOpenSettings={() => setSettingsOpen(true)}
+                          onGoBudgets={() => setAnalysisSub('budgets')}
+                        />
+                      ) : (
+                        <BudgetsView
+                          transactions={transactions}
+                          budgets={budgets}
+                          recurring={recurring}
+                          alertEnabled={alertEnabled}
+                          alertThreshold={alertThreshold}
+                          resetDay={resetDay}
+                          onOpenSettings={() => setSettingsOpen(true)}
+                          onUpdateBudget={handleUpdateBudget}
+                          onToggleAlert={() => setAlertEnabled((v) => !v)}
+                          onChangeAlertThreshold={setAlertThreshold}
+                          onChangeResetDay={setResetDay}
+                          onPayBill={handlePayBill}
+                          onCreateBill={handleCreateBill}
+                          onDeleteBill={handleDeleteBill}
+                        />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              )}
+
+              {tab === 'decide' && (
+                <DecideView
+                  transactions={transactions}
+                  budgets={budgets}
+                  installmentPlans={installmentPlans}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onRegisterSimulated={handleRegisterSimulated}
+                  onRegisterMeetingShare={handleRegisterMeetingShare}
+                  onDeletePlan={handleDeletePlan}
+                  onAdvancePlan={handleAdvancePlan}
+                />
+              )}
+
+              {tab === 'auto' && (
+                <AutoCaptureView
+                  autoApps={autoApps}
+                  transactions={transactions}
+                  onBack={() => setTab('home')}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onToggleApp={handleToggleApp}
+                  onSimulateAuto={handleSimulateAuto}
+                  onAddParsedReceipt={handleAddParsedReceipt}
+                  onResetDemo={handleResetDemo}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
         </main>
 
         {/* Barra de navegación inferior: súper limpia (3 pilares + botón "+") */}
@@ -763,9 +804,10 @@ export default function App() {
           className="fixed sm:sticky bottom-0 left-1/2 sm:left-0 -translate-x-1/2 sm:translate-x-0 w-full max-w-[430px] border-t px-5 pt-2.5 safe-bottom flex items-center justify-between z-30"
           style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)' }}
         >
-          <button
+          <motion.button
+            whileTap={{ scale: 0.94 }}
             onClick={() => setTab('home')}
-            className="flex flex-col items-center gap-1 text-xs font-medium py-1 px-3"
+            className="relative flex flex-col items-center gap-1 text-xs font-medium py-1.5 px-3.5 rounded-xl"
             style={{
               color:
                 tab === 'home' || tab === 'movements' || tab === 'auto'
@@ -773,92 +815,140 @@ export default function App() {
                   : 'var(--muted)',
             }}
           >
-            <Home size={20} />
-            <span>Inicio</span>
-          </button>
+            {(tab === 'home' || tab === 'movements' || tab === 'auto') && (
+              <motion.span
+                layoutId="bottomNavIndicator"
+                transition={{ duration: 0.18, ease: EASE_OUT }}
+                className="absolute inset-0 rounded-xl"
+                style={{ backgroundColor: 'var(--accent-soft)' }}
+              />
+            )}
+            <Home size={20} className="relative z-10" />
+            <span className="relative z-10">Inicio</span>
+          </motion.button>
 
-          <button
+          <motion.button
+            whileTap={{ scale: 0.94 }}
             onClick={() => setTab('analysis')}
-            className="flex flex-col items-center gap-1 text-xs font-medium py-1 px-3"
+            className="relative flex flex-col items-center gap-1 text-xs font-medium py-1.5 px-3.5 rounded-xl"
             style={{ color: tab === 'analysis' ? 'var(--accent)' : 'var(--muted)' }}
           >
-            <BarChart3 size={20} />
-            <span>Análisis</span>
-          </button>
+            {tab === 'analysis' && (
+              <motion.span
+                layoutId="bottomNavIndicator"
+                transition={{ duration: 0.18, ease: EASE_OUT }}
+                className="absolute inset-0 rounded-xl"
+                style={{ backgroundColor: 'var(--accent-soft)' }}
+              />
+            )}
+            <BarChart3 size={20} className="relative z-10" />
+            <span className="relative z-10">Análisis</span>
+          </motion.button>
 
-          <button
+          <motion.button
+            whileTap={{ scale: 0.94 }}
             onClick={() => setTab('decide')}
-            className="flex flex-col items-center gap-1 text-xs font-medium py-1 px-3"
+            className="relative flex flex-col items-center gap-1 text-xs font-medium py-1.5 px-3.5 rounded-xl"
             style={{ color: tab === 'decide' ? 'var(--accent)' : 'var(--muted)' }}
           >
-            <Compass size={20} />
-            <span>Cuotas</span>
-          </button>
+            {tab === 'decide' && (
+              <motion.span
+                layoutId="bottomNavIndicator"
+                transition={{ duration: 0.18, ease: EASE_OUT }}
+                className="absolute inset-0 rounded-xl"
+                style={{ backgroundColor: 'var(--accent-soft)' }}
+              />
+            )}
+            <Compass size={20} className="relative z-10" />
+            <span className="relative z-10">Cuotas</span>
+          </motion.button>
 
-          <button
+          <motion.button
+            whileTap={{ scale: 0.94 }}
             onClick={() => setAddOpen(true)}
             className="w-11 h-11 rounded-2xl shadow-md flex items-center justify-center transition hover:scale-105"
             style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
             aria-label="Agregar gasto"
           >
             <Plus size={22} strokeWidth={2.5} />
-          </button>
+          </motion.button>
         </nav>
 
         {/* Modal Agregar Gasto */}
-        {addOpen && (
-          <AddTransactionModal
-            existingTransactions={transactions}
-            onClose={() => setAddOpen(false)}
-            onSave={(tx) => handleAddTransaction(tx)}
-            onSavePlan={handleAddPlan}
-          />
-        )}
+        <AnimatePresence>
+          {addOpen && (
+            <AddTransactionModal
+              key="add-modal"
+              existingTransactions={transactions}
+              onClose={() => setAddOpen(false)}
+              onSave={(tx) => handleAddTransaction(tx)}
+              onSavePlan={handleAddPlan}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Modal Ajustes y Temas (6 paletas + notificación semanal) */}
-        {settingsOpen && (
-          <SettingsModal
-            themeId={themeId}
-            weeklyNotifEnabled={weeklyNotifEnabled}
-            weeklyNotifDay={weeklyNotifDay}
-            onSelectTheme={setThemeId}
-            onToggleWeeklyNotif={() => setWeeklyNotifEnabled((v) => !v)}
-            onChangeWeeklyNotifDay={setWeeklyNotifDay}
-            onTestWeeklyNotif={triggerWeeklyNotification}
-            onOpenAutoCapture={() => setTab('auto')}
-            onClose={() => setSettingsOpen(false)}
-          />
-        )}
+        <AnimatePresence>
+          {settingsOpen && (
+            <SettingsModal
+              key="settings-modal"
+              themeId={themeId}
+              weeklyNotifEnabled={weeklyNotifEnabled}
+              weeklyNotifDay={weeklyNotifDay}
+              onSelectTheme={setThemeId}
+              onToggleWeeklyNotif={() => setWeeklyNotifEnabled((v) => !v)}
+              onChangeWeeklyNotifDay={setWeeklyNotifDay}
+              onTestWeeklyNotif={triggerWeeklyNotification}
+              onOpenAutoCapture={() => setTab('auto')}
+              onClose={() => setSettingsOpen(false)}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Modal Resumen Semanal */}
-        {weeklySummaryOpen && (
-          <WeeklySummaryModal
-            transactions={transactions}
-            onClose={() => setWeeklySummaryOpen(false)}
-          />
-        )}
+        <AnimatePresence>
+          {weeklySummaryOpen && (
+            <WeeklySummaryModal
+              key="weekly-modal"
+              transactions={transactions}
+              onClose={() => setWeeklySummaryOpen(false)}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Modal Comprobante Compartido desde Mercado Pago / Android */}
-        {sharedReceipt && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const amt = parseMoneyInput(sharedReceipt.amount);
-                if (!amt || amt <= 0) return;
-                handleAddTransaction({
-                  title: sharedReceipt.title.trim() || 'Comprobante',
-                  amount: amt,
-                  expenseKind: 'variable',
-                  category: sharedReceipt.category,
-                  wallet: sharedReceipt.wallet,
-                  source: 'Comprobante',
-                  date: getTodayIso(),
-                });
-                setSharedReceipt(null);
-              }}
-              className="w-full max-w-md max-h-[90vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 animate-slide-up app-card"
+        <AnimatePresence>
+          {sharedReceipt && (
+            <motion.div
+              key="shared-receipt-modal"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
             >
+              <motion.form
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 16 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const amt = parseMoneyInput(sharedReceipt.amount);
+                  if (!amt || amt <= 0) return;
+                  handleAddTransaction({
+                    title: sharedReceipt.title.trim() || 'Comprobante',
+                    amount: amt,
+                    expenseKind: 'variable',
+                    category: sharedReceipt.category,
+                    wallet: sharedReceipt.wallet,
+                    source: 'Comprobante',
+                    date: getTodayIso(),
+                  });
+                  setSharedReceipt(null);
+                }}
+                className="w-full max-w-md max-h-[90vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 app-card"
+              >
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold">Comprobante recibido</h3>
@@ -984,9 +1074,10 @@ export default function App() {
               >
                 Guardar gasto
               </button>
-            </form>
-          </div>
-        )}
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

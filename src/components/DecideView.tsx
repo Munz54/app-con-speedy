@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   CreditCard,
   Settings,
@@ -41,6 +42,7 @@ interface Props {
 
 const ALL_SHORT_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const INSTALLMENT_OPTIONS = [1, 3, 6, 9, 12];
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 export const DecideView: React.FC<Props> = ({
   transactions,
@@ -144,56 +146,79 @@ export const DecideView: React.FC<Props> = ({
       <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl text-xs font-semibold app-card">
         <button
           onClick={() => setSubTab('simulate')}
-          className="py-2 px-1 rounded-xl transition flex items-center justify-center gap-1"
-          style={
-            subTab === 'simulate'
-              ? {
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  border: '1px solid var(--accent-border)',
-                }
-              : { color: 'var(--muted)' }
-          }
+          className="relative py-2 px-1 rounded-xl transition-colors flex items-center justify-center gap-1"
+          style={{ color: subTab === 'simulate' ? 'var(--accent)' : 'var(--muted)' }}
         >
-          <Sparkles size={13} />
-          <span>Simular</span>
+          {subTab === 'simulate' && (
+            <motion.span
+              layoutId="decideSubPill"
+              transition={{ duration: 0.18, ease: EASE_OUT }}
+              className="absolute inset-0 rounded-xl"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                border: '1px solid var(--accent-border)',
+              }}
+            />
+          )}
+          <span className="relative z-10 flex items-center justify-center gap-1">
+            <Sparkles size={13} />
+            <span>Simular</span>
+          </span>
         </button>
         <button
           onClick={() => setSubTab('radar')}
-          className="py-2 px-1 rounded-xl transition flex items-center justify-center gap-1"
-          style={
-            subTab === 'radar'
-              ? {
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  border: '1px solid var(--accent-border)',
-                }
-              : { color: 'var(--muted)' }
-          }
+          className="relative py-2 px-1 rounded-xl transition-colors flex items-center justify-center gap-1"
+          style={{ color: subTab === 'radar' ? 'var(--accent)' : 'var(--muted)' }}
         >
-          <CreditCard size={13} />
-          <span>Cuotas ({installmentPlans.length})</span>
+          {subTab === 'radar' && (
+            <motion.span
+              layoutId="decideSubPill"
+              transition={{ duration: 0.18, ease: EASE_OUT }}
+              className="absolute inset-0 rounded-xl"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                border: '1px solid var(--accent-border)',
+              }}
+            />
+          )}
+          <span className="relative z-10 flex items-center justify-center gap-1">
+            <CreditCard size={13} />
+            <span>Cuotas ({installmentPlans.length})</span>
+          </span>
         </button>
         <button
           onClick={() => setSubTab('split')}
-          className="py-2 px-1 rounded-xl transition flex items-center justify-center gap-1"
-          style={
-            subTab === 'split'
-              ? {
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  border: '1px solid var(--accent-border)',
-                }
-              : { color: 'var(--muted)' }
-          }
+          className="relative py-2 px-1 rounded-xl transition-colors flex items-center justify-center gap-1"
+          style={{ color: subTab === 'split' ? 'var(--accent)' : 'var(--muted)' }}
         >
-          <Users size={13} />
-          <span>Reuniones</span>
+          {subTab === 'split' && (
+            <motion.span
+              layoutId="decideSubPill"
+              transition={{ duration: 0.18, ease: EASE_OUT }}
+              className="absolute inset-0 rounded-xl"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                border: '1px solid var(--accent-border)',
+              }}
+            />
+          )}
+          <span className="relative z-10 flex items-center justify-center gap-1">
+            <Users size={13} />
+            <span>Reuniones</span>
+          </span>
         </button>
       </div>
 
-      {/* ================= SUB-VISTA 1: SIMULADOR CON INTERÉS ================= */}
-      {subTab === 'simulate' && (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={subTab}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.16, ease: EASE_OUT }}
+        >
+          {/* ================= SUB-VISTA 1: SIMULADOR CON INTERÉS ================= */}
+          {subTab === 'simulate' && (
         <div className="space-y-4">
           <section className="rounded-3xl p-4 space-y-3.5 app-hero">
             <div className="space-y-2">
@@ -641,10 +666,12 @@ export const DecideView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ================= SUB-VISTA 3: CALCULADORA DE REUNIONES ================= */}
-      {subTab === 'split' && (
-        <MeetingSplitView onRegisterMyShare={onRegisterMeetingShare} />
-      )}
+          {/* ================= SUB-VISTA 3: CALCULADORA DE REUNIONES ================= */}
+          {subTab === 'split' && (
+            <MeetingSplitView onRegisterMyShare={onRegisterMeetingShare} />
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 };

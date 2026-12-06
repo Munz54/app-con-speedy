@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { motion } from 'framer-motion';
 import { CalendarDays, TrendingDown, TrendingUp, Wallet, X } from 'lucide-react';
 import type { Transaction, WalletKey } from '../types';
 import {
@@ -86,8 +87,20 @@ export const WeeklySummaryModal: React.FC<Props> = ({ transactions, onClose }) =
   }, [transactions]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-4 animate-slide-up app-card">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-4 app-card"
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CalendarDays size={18} style={{ color: 'var(--accent)' }} />
@@ -225,7 +238,7 @@ export const WeeklySummaryModal: React.FC<Props> = ({ transactions, onClose }) =
         >
           Cerrar resumen
         </button>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };
