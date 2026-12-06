@@ -1,0 +1,26 @@
+{
+  "name": "Clarity — Control de Gastos",
+  "short_name": "Clarity",
+  "description": "Control inteligente de gastos mensuales, ingresos, presupuestos y captura automática.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111110",
+  "theme_color": "#111110",
+  "orientation": "portrait",
+  "share_target": {
+    "action": "/?shared=true",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "receipt",
+          "accept": ["image/*", "application/pdf"]
+        }
+      ]
+    }
+  }
+}

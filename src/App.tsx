@@ -1,0 +1,626 @@
+import { useEffect, useState } from 'react';
+import { BarChart3, Check, Compass, Home, Plus } from 'lucide-react';
+import type {
+  AutoAppConfig,
+  BudgetMap,
+  CategoryKey,
+  ExpenseCategory,
+  ImpulseItem,
+  InstallmentPlan,
+  RecurringBill,
+  SavingsGoal,
+  TabKey,
+  Transaction,
+  TransactionSource,
+  WorthItRating,
+} from './types';
+import {
+  INITIAL_AUTO_APPS,
+  INITIAL_BUDGETS,
+  INITIAL_GOALS,
+  INITIAL_IMPULSES,
+  INITIAL_INSTALLMENT_PLANS,
+  INITIAL_RECURRING,
+  INITIAL_TRANSACTIONS,
+} from './data/initialData';
+import { guessCategory, parseNotificationText } from './utils/parser';
+import { HomeView } from './components/HomeView';
+import { MovementsView } from './components/MovementsView';
+import { StatsView } from './components/StatsView';
+import { BudgetsView } from './components/BudgetsView';
+import { DecideView } from './components/DecideView';
+import { AutoCaptureView } from './components/AutoCaptureView';
+import { AddTransactionModal } from './components/AddTransactionModal';
+
+const STORAGE_KEY = 'clarity_gastos_state_v3';
+
+interface SavedState {
+  transactions: Transaction[];
+  budgets: BudgetMap;
+  autoApps: AutoAppConfig[];
+  goals: SavingsGoal[];
+  recurring: RecurringBill[];
+  impulses: ImpulseItem[];
+  installmentPlans: InstallmentPlan[];
+  savedByImpulse: number;
+  workHoursEnabled: boolean;
+  workHoursPerWeek: number;
+  theme: 'light' | 'dark';
+  alertEnabled: boolean;
+  alertThreshold: number;
+  resetDay: number;
+}
+
+function loadInitialState(): SavedState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedState>;
+      return {
+        transactions: parsed.transactions ?? INITIAL_TRANSACTIONS,
+        budgets: parsed.budgets ?? INITIAL_BUDGETS,
+        autoApps: parsed.autoApps ?? INITIAL_AUTO_APPS,
+        goals: parsed.goals ?? INITIAL_GOALS,
+        recurring: parsed.recurring ?? INITIAL_RECURRING,
+        impulses: parsed.impulses ?? INITIAL_IMPULSES,
+        installmentPlans: parsed.installmentPlans ?? INITIAL_INSTALLMENT_PLANS,
+        savedByImpulse: parsed.savedByImpulse ?? 42000,
+        workHoursEnabled: parsed.workHoursEnabled ?? true,
+        workHoursPerWeek: parsed.workHoursPerWeek ?? 40,
+        theme: parsed.theme ?? 'dark',
+        alertEnabled: parsed.alertEnabled ?? true,
+        alertThreshold: parsed.alertThreshold ?? 80,
+        resetDay: parsed.resetDay ?? 1,
+      };
+    }
+  } catch {
+    // Fallback
+  }
+  return {
+    transactions: INITIAL_TRANSACTIONS,
+    budgets: INITIAL_BUDGETS,
+    autoApps: INITIAL_AUTO_APPS,
+    goals: INITIAL_GOALS,
+    recurring: INITIAL_RECURRING,
+    impulses: INITIAL_IMPULSES,
+    installmentPlans: INITIAL_INSTALLMENT_PLANS,
+    savedByImpulse: 42000,
+    workHoursEnabled: true,
+    workHoursPerWeek: 40,
+    theme: 'dark',
+    alertEnabled: true,
+    alertThreshold: 80,
+    resetDay: 1,
+  };
+}
+
+export default function App() {
+  const initial = loadInitialState();
+  const [tab, setTab] = useState<TabKey>('home');
+  const [analysisSub, setAnalysisSub] = useState<'stats' | 'budgets'>('stats');
+
+  const [transactions, setTransactions] = useState<Transaction[]>(initial.transactions);
+  const [budgets, setBudgets] = useState<BudgetMap>(initial.budgets);
+  const [autoApps, setAutoApps] = useState<AutoAppConfig[]>(initial.autoApps);
+  const [goals, setGoals] = useState<SavingsGoal[]>(initial.goals);
+  const [recurring, setRecurring] = useState<RecurringBill[]>(initial.recurring);
+  const [impulses, setImpulses] = useState<ImpulseItem[]>(initial.impulses);
+  const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlan[]>(
+    initial.installmentPlans
+  );
+  const [savedByImpulse, setSavedByImpulse] = useState<number>(initial.savedByImpulse);
+  const [workHoursEnabled, setWorkHoursEnabled] = useState<boolean>(initial.workHoursEnabled);
+  const [workHoursPerWeek, setWorkHoursPerWeek] = useState<number>(initial.workHoursPerWeek);
+  const [theme, setTheme] = useState<'light' | 'dark'>(initial.theme);
+  const [alertEnabled, setAlertEnabled] = useState<boolean>(initial.alertEnabled);
+  const [alertThreshold, setAlertThreshold] = useState<number>(initial.alertThreshold);
+  const [resetDay, setResetDay] = useState<number>(initial.resetDay);
+  const [addOpen, setAddOpen] = useState(false);
+
+  const [pushBanner, setPushBanner] = useState<{
+    app: string;
+    short: string;
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  useEffect(() => {
+    try {
+      const payload: SavedState = {
+        transactions,
+        budgets,
+        autoApps,
+        goals,
+        recurring,
+        impulses,
+        installmentPlans,
+        savedByImpulse,
+        workHoursEnabled,
+        workHoursPerWeek,
+        theme,
+        alertEnabled,
+        alertThreshold,
+        resetDay,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [
+    transactions,
+    budgets,
+    autoApps,
+    goals,
+    recurring,
+    impulses,
+    installmentPlans,
+    savedByImpulse,
+    workHoursEnabled,
+    workHoursPerWeek,
+    theme,
+    alertEnabled,
+    alertThreshold,
+    resetDay,
+  ]);
+
+  const monthlyIncome =
+    transactions
+      .filter((t) => t.type === 'income' && t.date.startsWith('2026-12'))
+      .reduce((s, t) => s + t.amount, 0) || 920000;
+
+  function showBanner(app: string, short: string, text: string) {
+    setPushBanner({ app, short, text });
+    window.setTimeout(() => setPushBanner(null), 3500);
+  }
+
+  function handleNavigate(nextTab: TabKey, subTab?: 'stats' | 'budgets') {
+    setTab(nextTab);
+    if (nextTab === 'analysis' && subTab) {
+      setAnalysisSub(subTab);
+    }
+  }
+
+  function handleAddTransaction(tx: Omit<Transaction, 'id'>) {
+    const created: Transaction = { ...tx, id: 'tx-' + Date.now() };
+    setTransactions((prev) => [created, ...prev]);
+  }
+
+  function handleDeleteTransaction(id: string) {
+    setTransactions((prev) => prev.filter((t) => t.id !== id));
+  }
+
+  function handleUpdateCategory(id: string, category: CategoryKey) {
+    setTransactions((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, category } : t))
+    );
+  }
+
+  function handleUpdateWorthIt(id: string, worthIt: WorthItRating | undefined) {
+    setTransactions((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, worthIt } : t))
+    );
+  }
+
+  function handleUpdateBudget(cat: ExpenseCategory, nextVal: number) {
+    setBudgets((prev) => ({ ...prev, [cat]: nextVal }));
+  }
+
+  function handleToggleApp(id: string) {
+    setAutoApps((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, active: !a.active } : a))
+    );
+  }
+
+  function handlePayBill(billId: string) {
+    const bill = recurring.find((b) => b.id === billId);
+    if (!bill || bill.paidThisMonth) return;
+    setRecurring((prev) =>
+      prev.map((b) => (b.id === billId ? { ...b, paidThisMonth: true } : b))
+    );
+    handleAddTransaction({
+      title: bill.title,
+      category: bill.category,
+      amount: bill.amount,
+      type: 'expense',
+      expenseKind: 'fixed',
+      source: 'Recurrente',
+      date: '2026-12-05',
+    });
+    showBanner('Gasto fijo', '✓', `Registrado: ${bill.title}`);
+  }
+
+  function handleAddToGoal(goalId: string, amount: number) {
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.id === goalId ? { ...g, current: Math.min(g.target, g.current + amount) } : g
+      )
+    );
+  }
+
+  function handleAddImpulse(title: string, amount: number, category: ExpenseCategory) {
+    const item: ImpulseItem = {
+      id: 'imp-' + Date.now(),
+      title,
+      amount,
+      category,
+      createdAt: Date.now(),
+      hoursWait: 48,
+    };
+    setImpulses((prev) => [item, ...prev]);
+    showBanner('Lo pienso 48 hs', '⏳', `Pausaste "${title}" por 48 horas`);
+  }
+
+  function handleSkipImpulse(id: string) {
+    const item = impulses.find((i) => i.id === id);
+    if (!item) return;
+    setImpulses((prev) => prev.filter((i) => i.id !== id));
+    setSavedByImpulse((s) => s + item.amount);
+    showBanner('¡Plata salvada!', '🛡️', `Ahorraste $${item.amount.toLocaleString('es-AR')} evitando "${item.title}"`);
+  }
+
+  function handleBuyImpulse(id: string) {
+    const item = impulses.find((i) => i.id === id);
+    if (!item) return;
+    setImpulses((prev) => prev.filter((i) => i.id !== id));
+    handleAddTransaction({
+      title: item.title,
+      amount: item.amount,
+      category: item.category,
+      type: 'expense',
+      expenseKind: 'variable',
+      source: 'Manual',
+      date: '2026-12-05',
+    });
+    showBanner('Compra registrada', '✓', `${item.title} agregado a tus gastos`);
+  }
+
+  function handleAddPlan(plan: Omit<InstallmentPlan, 'id'>) {
+    setInstallmentPlans((prev) => [{ ...plan, id: 'plan-' + Date.now() }, ...prev]);
+  }
+
+  function handleDeletePlan(id: string) {
+    setInstallmentPlans((prev) => prev.filter((p) => p.id !== id));
+  }
+
+  function handleRegisterSimulated(
+    title: string,
+    baseAmount: number,
+    interestPct: number,
+    category: ExpenseCategory,
+    installments: number
+  ) {
+    const totalWithInterest =
+      installments > 1 ? Math.round(baseAmount * (1 + Math.max(0, interestPct) / 100)) : baseAmount;
+    const monthlyImpact =
+      installments > 1 ? Math.round(totalWithInterest / installments) : baseAmount;
+
+    handleAddTransaction({
+      title: installments > 1 ? `${title} (Cuota 1/${installments})` : title,
+      amount: monthlyImpact,
+      category,
+      type: 'expense',
+      expenseKind: installments > 1 ? 'fixed' : 'variable',
+      source: 'Manual',
+      date: '2026-12-05',
+    });
+
+    if (installments > 1) {
+      handleAddPlan({
+        title,
+        category,
+        baseAmount,
+        interestPct: Math.max(0, interestPct),
+        totalWithInterest,
+        installments,
+        monthlyAmount: monthlyImpact,
+        paidCount: 1,
+        startDate: '2026-12-05',
+      });
+    }
+
+    showBanner('Gasto registrado', '✓', `Se anotó ${title} en tus movimientos`);
+  }
+
+  function handleSendSavedToGoal(goalId: string) {
+    if (savedByImpulse <= 0) return;
+    handleAddToGoal(goalId, savedByImpulse);
+    showBanner('Meta impulsada', '🎯', `Sumaste $${savedByImpulse.toLocaleString('es-AR')} a tu meta`);
+    setSavedByImpulse(0);
+  }
+
+  function handleSimulateAuto(
+    appLabel: string,
+    short: string,
+    rawNotif: string,
+    source: TransactionSource
+  ) {
+    const parsed = parseNotificationText(rawNotif, source);
+    if (!parsed) return;
+    handleAddTransaction({
+      title: parsed.title,
+      amount: parsed.amount,
+      type: parsed.type,
+      expenseKind: parsed.type === 'expense' ? 'variable' : undefined,
+      category: parsed.category,
+      source: parsed.source,
+      date: '2026-12-05',
+    });
+    showBanner(appLabel, short, rawNotif);
+  }
+
+  function handleAddParsedReceipt(title: string, amount: number) {
+    if (!amount || amount <= 0) return;
+    handleAddTransaction({
+      title: title || 'Comprobante',
+      amount,
+      type: 'expense',
+      expenseKind: 'variable',
+      category: guessCategory(title, 'expense'),
+      source: 'Comprobante',
+      date: '2026-12-05',
+    });
+    showBanner('Comprobante OCR', '📄', `Guardado: ${title} (-$${amount.toLocaleString('es-AR')})`);
+  }
+
+  function handleResetDemo() {
+    setTransactions(INITIAL_TRANSACTIONS);
+    setBudgets(INITIAL_BUDGETS);
+    setAutoApps(INITIAL_AUTO_APPS);
+    setGoals(INITIAL_GOALS);
+    setRecurring(INITIAL_RECURRING);
+    setImpulses(INITIAL_IMPULSES);
+    setInstallmentPlans(INITIAL_INSTALLMENT_PLANS);
+    setSavedByImpulse(42000);
+    setAlertThreshold(80);
+    setResetDay(1);
+    showBanner('Clarity', '↺', 'Datos de ejemplo restaurados');
+  }
+
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+
+  return (
+    <div
+      className="min-h-screen flex justify-center sm:py-4"
+      style={{ backgroundColor: 'var(--bg)', color: 'var(--text)' }}
+    >
+      <div
+        className="w-full max-w-[430px] min-h-screen sm:min-h-[820px] sm:rounded-[38px] sm:border relative flex flex-col overflow-x-hidden"
+        style={{
+          backgroundColor: 'var(--bg)',
+          borderColor: 'var(--border)',
+          boxShadow:
+            theme === 'dark'
+              ? '0 24px 60px rgba(0,0,0,0.55)'
+              : '0 20px 50px rgba(24,23,22,0.08)',
+        }}
+      >
+        {/* Banner Push Notificación */}
+        {pushBanner && (
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[406px] z-50 animate-slide-down">
+            <div className="rounded-2xl shadow-2xl p-3 flex items-start gap-3 app-card">
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  border: '1px solid var(--accent-border)',
+                }}
+              >
+                {pushBanner.short}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold truncate">{pushBanner.app}</span>
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+                  >
+                    <Check size={11} />
+                    Listo
+                  </span>
+                </div>
+                <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
+                  {pushBanner.text}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Pantalla activa */}
+        <main className="flex-1 px-4 pt-4 pb-24">
+          {tab === 'home' && (
+            <HomeView
+              transactions={transactions}
+              budgets={budgets}
+              autoApps={autoApps}
+              goals={goals}
+              recurring={recurring}
+              theme={theme}
+              alertEnabled={alertEnabled}
+              alertThreshold={alertThreshold}
+              resetDay={resetDay}
+              onToggleTheme={toggleTheme}
+              onNavigate={handleNavigate}
+              onPayBill={handlePayBill}
+              onAddToGoal={handleAddToGoal}
+            />
+          )}
+
+          {tab === 'movements' && (
+            <MovementsView
+              transactions={transactions}
+              monthlyIncome={monthlyIncome}
+              workHoursEnabled={workHoursEnabled}
+              workHoursPerWeek={workHoursPerWeek}
+              onBack={() => setTab('home')}
+              onDelete={handleDeleteTransaction}
+              onUpdateCategory={handleUpdateCategory}
+              onUpdateWorthIt={handleUpdateWorthIt}
+            />
+          )}
+
+          {tab === 'analysis' && (
+            <div className="space-y-4">
+              {/* Selector limpio Resumen | Límites */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl text-xs font-semibold app-card">
+                <button
+                  onClick={() => setAnalysisSub('stats')}
+                  className="py-2 rounded-xl transition"
+                  style={
+                    analysisSub === 'stats'
+                      ? {
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                          border: '1px solid var(--accent-border)',
+                        }
+                      : { color: 'var(--muted)' }
+                  }
+                >
+                  Resumen y gráficos
+                </button>
+                <button
+                  onClick={() => setAnalysisSub('budgets')}
+                  className="py-2 rounded-xl transition"
+                  style={
+                    analysisSub === 'budgets'
+                      ? {
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                          border: '1px solid var(--accent-border)',
+                        }
+                      : { color: 'var(--muted)' }
+                  }
+                >
+                  Límites y topes
+                </button>
+              </div>
+
+              {analysisSub === 'stats' ? (
+                <StatsView
+                  transactions={transactions}
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onGoBudgets={() => setAnalysisSub('budgets')}
+                />
+              ) : (
+                <BudgetsView
+                  transactions={transactions}
+                  budgets={budgets}
+                  recurring={recurring}
+                  alertEnabled={alertEnabled}
+                  alertThreshold={alertThreshold}
+                  resetDay={resetDay}
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onUpdateBudget={handleUpdateBudget}
+                  onToggleAlert={() => setAlertEnabled((v) => !v)}
+                  onChangeAlertThreshold={setAlertThreshold}
+                  onChangeResetDay={setResetDay}
+                  onPayBill={handlePayBill}
+                />
+              )}
+            </div>
+          )}
+
+          {tab === 'decide' && (
+            <DecideView
+              transactions={transactions}
+              budgets={budgets}
+              impulses={impulses}
+              installmentPlans={installmentPlans}
+              savedByImpulse={savedByImpulse}
+              goals={goals}
+              workHoursEnabled={workHoursEnabled}
+              workHoursPerWeek={workHoursPerWeek}
+              resetDay={resetDay}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onToggleWorkHours={() => setWorkHoursEnabled((v) => !v)}
+              onChangeWorkHoursPerWeek={setWorkHoursPerWeek}
+              onAddImpulse={handleAddImpulse}
+              onSkipImpulse={handleSkipImpulse}
+              onBuyImpulse={handleBuyImpulse}
+              onRegisterSimulated={handleRegisterSimulated}
+              onDeletePlan={handleDeletePlan}
+              onSendSavedToGoal={handleSendSavedToGoal}
+            />
+          )}
+
+          {tab === 'auto' && (
+            <AutoCaptureView
+              autoApps={autoApps}
+              transactions={transactions}
+              theme={theme}
+              onBack={() => setTab('home')}
+              onToggleTheme={toggleTheme}
+              onToggleApp={handleToggleApp}
+              onSimulateAuto={handleSimulateAuto}
+              onAddParsedReceipt={handleAddParsedReceipt}
+              onResetDemo={handleResetDemo}
+            />
+          )}
+        </main>
+
+        {/* Barra de navegación inferior: súper limpia (3 pilares + botón "+") */}
+        <nav
+          className="fixed sm:sticky bottom-0 left-1/2 sm:left-0 -translate-x-1/2 sm:translate-x-0 w-full max-w-[430px] border-t px-5 py-2.5 flex items-center justify-between z-30"
+          style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)' }}
+        >
+          <button
+            onClick={() => setTab('home')}
+            className="flex flex-col items-center gap-1 text-xs font-medium py-1 px-3"
+            style={{
+              color:
+                tab === 'home' || tab === 'movements' || tab === 'auto'
+                  ? 'var(--accent)'
+                  : 'var(--muted)',
+            }}
+          >
+            <Home size={20} />
+            <span>Inicio</span>
+          </button>
+
+          <button
+            onClick={() => setTab('analysis')}
+            className="flex flex-col items-center gap-1 text-xs font-medium py-1 px-3"
+            style={{ color: tab === 'analysis' ? 'var(--accent)' : 'var(--muted)' }}
+          >
+            <BarChart3 size={20} />
+            <span>Análisis</span>
+          </button>
+
+          <button
+            onClick={() => setTab('decide')}
+            className="flex flex-col items-center gap-1 text-xs font-medium py-1 px-3"
+            style={{ color: tab === 'decide' ? 'var(--accent)' : 'var(--muted)' }}
+          >
+            <Compass size={20} />
+            <span>Decidir</span>
+          </button>
+
+          <button
+            onClick={() => setAddOpen(true)}
+            className="w-11 h-11 rounded-2xl shadow-md flex items-center justify-center transition hover:scale-105"
+            style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+            aria-label="Agregar movimiento"
+          >
+            <Plus size={22} strokeWidth={2.5} />
+          </button>
+        </nav>
+
+        {/* Modal Agregar Movimiento */}
+        {addOpen && (
+          <AddTransactionModal
+            onClose={() => setAddOpen(false)}
+            onSave={handleAddTransaction}
+            onSavePlan={handleAddPlan}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
