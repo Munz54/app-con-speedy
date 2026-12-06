@@ -4,12 +4,11 @@ import {
   CalendarDays,
   LineChart,
   Maximize2,
-  Moon,
   PieChart,
   RotateCcw,
+  Settings,
   SlidersHorizontal,
   Sparkles,
-  Sun,
   TrendingDown,
   TrendingUp,
   X,
@@ -30,8 +29,7 @@ import {
 
 interface Props {
   transactions: Transaction[];
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
+  onOpenSettings: () => void;
   onGoBudgets: () => void;
 }
 
@@ -42,8 +40,7 @@ const WEEKDAY_NAMES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Vi
 
 export const StatsView: React.FC<Props> = ({
   transactions,
-  theme,
-  onToggleTheme,
+  onOpenSettings,
   onGoBudgets,
 }) => {
   const [chartType, setChartType] = useState<ChartType>('bar');
@@ -57,10 +54,7 @@ export const StatsView: React.FC<Props> = ({
   const [zoomLevel, setZoomLevel] = useState(1); // 1x a 2.5x
   const [panPct, setPanPct] = useState(100); // 0..100 (100 = extremo más reciente)
 
-  const expensesOnly = useMemo(
-    () => transactions.filter((t) => t.type === 'expense'),
-    [transactions]
-  );
+  const expensesOnly = transactions;
 
   const currentYM = getCurrentYearMonth();
   const SHORT_M = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -313,10 +307,10 @@ export const StatsView: React.FC<Props> = ({
                   style={{
                     height: `${heightPct}%`,
                     background: isSel
-                      ? `linear-gradient(180deg, ${lineColor}, var(--danger))`
+                      ? `linear-gradient(180deg, ${lineColor}, var(--spend))`
                       : lineColor,
-                    opacity: isSel ? 1 : 0.62,
-                    boxShadow: isSel ? '0 4px 14px rgba(210,180,140,0.22)' : 'none',
+                    opacity: isSel ? 1 : 0.68,
+                    boxShadow: isSel ? '0 4px 14px rgba(232,122,72,0.28)' : 'none',
                   }}
                 />
                 <span
@@ -398,8 +392,8 @@ export const StatsView: React.FC<Props> = ({
             <svg viewBox={`${viewX} 0 ${viewW} ${H}`} className={`w-full ${isLarge ? 'h-60' : 'h-40'}`}>
               <defs>
                 <linearGradient id="lineFillGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#14B8A6" stopOpacity="0.32" />
-                  <stop offset="100%" stopColor="#14B8A6" stopOpacity="0.02" />
+                  <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.34" />
+                  <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.02" />
                 </linearGradient>
               </defs>
               {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
@@ -420,7 +414,7 @@ export const StatsView: React.FC<Props> = ({
               <polyline
                 points={poly}
                 fill="none"
-                stroke="#14B8A6"
+                stroke="var(--accent)"
                 strokeWidth={3}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -429,14 +423,19 @@ export const StatsView: React.FC<Props> = ({
                 const isSel = i === safeIdx;
                 const isDense = pts.length > 12;
                 const dayNum = i + 1;
+                const nearSelected = Math.abs(i - safeIdx) === 1;
+                const isThirtyBeforeLast = dayNum === 30 && pts.length === 31;
                 const showTickLabel =
                   !isDense ||
                   isSel ||
                   (zoomLevel >= 2.5
                     ? true
                     : zoomLevel >= 1.5
-                    ? dayNum % 2 === 1 || i === pts.length - 1
-                    : dayNum === 1 || dayNum % 5 === 0 || i === pts.length - 1);
+                    ? !nearSelected && (dayNum % 2 === 1 || i === pts.length - 1)
+                    : !nearSelected &&
+                      (dayNum === 1 ||
+                        (dayNum % 5 === 0 && !isThirtyBeforeLast) ||
+                        i === pts.length - 1));
                 const dotRadius = isSel ? 5.5 : isDense ? (p.value > 0 ? 3.2 : 2) : 4;
                 return (
                   <g
@@ -449,7 +448,7 @@ export const StatsView: React.FC<Props> = ({
                       cx={p.x}
                       cy={p.y}
                       r={dotRadius}
-                      fill={isSel ? 'var(--accent)' : p.value > 0 ? '#14B8A6' : 'var(--border)'}
+                      fill={isSel ? 'var(--spend)' : p.value > 0 ? 'var(--accent)' : 'var(--border)'}
                       stroke="var(--surface)"
                       strokeWidth={isDense && !isSel ? 1.2 : 2}
                     />
@@ -480,7 +479,7 @@ export const StatsView: React.FC<Props> = ({
                 max={100}
                 value={panPct}
                 onChange={(e) => setPanPct(Number(e.target.value))}
-                className="flex-1 accent-[#14B8A6]"
+                className="flex-1 accent-[#E87A48]"
               />
             </div>
           )}
@@ -602,10 +601,11 @@ export const StatsView: React.FC<Props> = ({
             <span>{rangeLabel}</span>
           </button>
           <button
-            onClick={onToggleTheme}
+            onClick={onOpenSettings}
             className="w-9 h-9 rounded-full flex items-center justify-center app-card"
+            aria-label="Ajustes"
           >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            <Settings size={16} />
           </button>
         </div>
       </header>
@@ -699,13 +699,13 @@ export const StatsView: React.FC<Props> = ({
               <span className="text-2xl font-bold tabular-nums">
                 {formatMoney(chartType === 'donut' ? rawDonutTotal : totalPeriod)}
               </span>
-              {monthComparison.nov > 0 && (
+              {monthComparison.nov > 0 ? (
                 <span
                   className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums"
                   style={{
                     backgroundColor:
-                      monthComparison.diffPct > 0 ? 'var(--danger-soft)' : 'var(--success-soft)',
-                    color: monthComparison.diffPct > 0 ? 'var(--danger)' : 'var(--success)',
+                      monthComparison.diffPct > 0 ? 'var(--spend-soft)' : 'var(--success-soft)',
+                    color: monthComparison.diffPct > 0 ? 'var(--spend)' : 'var(--success)',
                   }}
                   title={`Mes pasado (${prevMonthLabel}): ${formatMoney(monthComparison.nov)}`}
                 >
@@ -716,6 +716,13 @@ export const StatsView: React.FC<Props> = ({
                   )}
                   {monthComparison.diffPct > 0 ? '+' : ''}
                   {monthComparison.diffPct}% vs {prevMonthLabel}
+                </span>
+              ) : (
+                <span
+                  className="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums app-subcard"
+                  style={{ color: 'var(--muted)' }}
+                >
+                  {prevMonthLabel}: $0
                 </span>
               )}
             </div>

@@ -19,6 +19,7 @@ declare global {
       isNotificationAccessEnabled?: () => boolean;
       openNotificationAccessSettings?: () => void;
       consumeCapturedNotifications?: () => string;
+      startVoiceRecognition?: () => boolean;
     };
     __clarityOcrCallbacks__?: Record<string, (res: NativeOcrResponse) => void>;
     __clarityOcrResolve__?: (callbackId: string, res: NativeOcrResponse) => void;

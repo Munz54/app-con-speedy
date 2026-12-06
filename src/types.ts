@@ -7,44 +7,45 @@ export type ExpenseCategory =
   | 'Salud'
   | 'Otros';
 
-export type CategoryKey = ExpenseCategory | 'Ingreso';
-
-export type TransactionType = 'expense' | 'income';
+export type CategoryKey = ExpenseCategory;
 
 export type ExpenseKind = 'fixed' | 'variable';
 
-export type WorthItRating = 'worth' | 'regret';
+export type ThemeId =
+  | 'dark-blue-orange'
+  | 'dark-teal'
+  | 'dark-plum'
+  | 'light-mist-red'
+  | 'light-ice-teal'
+  | 'light-stone-plum';
+
+export type WalletKey =
+  | 'Mercado Pago'
+  | 'Cuenta DNI'
+  | 'BNA+'
+  | 'MODO'
+  | 'Efectivo'
+  | 'Tarjeta';
 
 export type TransactionSource =
   | 'Manual'
   | 'Auto · MP'
-  | 'Auto · Ualá'
-  | 'Auto · Brubank'
+  | 'Auto · Cuenta DNI'
+  | 'Auto · BNA+'
   | 'Auto · MODO'
-  | 'Auto · Banco'
   | 'Comprobante'
   | 'Recurrente';
 
 export interface Transaction {
   id: string;
   title: string;
-  category: CategoryKey;
+  category: ExpenseCategory;
   amount: number;
-  type: TransactionType;
   expenseKind?: ExpenseKind;
-  worthIt?: WorthItRating;
+  wallet?: WalletKey;
   source: TransactionSource;
   date: string; // YYYY-MM-DD
   note?: string;
-}
-
-export interface ImpulseItem {
-  id: string;
-  title: string;
-  amount: number;
-  category: ExpenseCategory;
-  createdAt: number; // timestamp ms
-  hoursWait: number; // default 48
 }
 
 export interface InstallmentPlan {
@@ -56,26 +57,26 @@ export interface InstallmentPlan {
   totalWithInterest: number;
   installments: number;
   monthlyAmount: number;
-  paidCount: number; // ej. 1 de 6 pagada
+  paidCount: number;
   startDate: string; // YYYY-MM-DD
 }
 
 export interface CategoryMeta {
-  key: CategoryKey;
+  key: ExpenseCategory;
   label: string;
   emoji: string;
   color: string;
 }
 
-export type BudgetMap = Record<ExpenseCategory, number>;
-
-export interface SavingsGoal {
-  id: string;
-  name: string;
-  emoji: string;
-  current: number;
-  target: number;
+export interface WalletMeta {
+  key: WalletKey;
+  label: string;
+  short: string;
+  color: string;
+  softBg: string;
 }
+
+export type BudgetMap = Record<ExpenseCategory, number>;
 
 export interface RecurringBill {
   id: string;

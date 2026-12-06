@@ -19,13 +19,17 @@ public class ClarityNotificationService extends NotificationListenerService {
     private static final Map<String, String> SUPPORTED_PACKAGES = new HashMap<>();
 
     static {
+        // Mercado Pago
         SUPPORTED_PACKAGES.put("com.mercadopago.wallet", "Auto · MP");
-        SUPPORTED_PACKAGES.put("ar.com.bancar.uala", "Auto · Ualá");
-        SUPPORTED_PACKAGES.put("com.brubank", "Auto · Brubank");
+        // Cuenta DNI (Banco Provincia)
+        SUPPORTED_PACKAGES.put("com.redlink.cuentadni", "Auto · Cuenta DNI");
+        SUPPORTED_PACKAGES.put("ar.com.bancoprovincia.cuentadni", "Auto · Cuenta DNI");
+        // BNA+ (Banco Nación)
+        SUPPORTED_PACKAGES.put("ar.com.bna.bna", "Auto · BNA+");
+        SUPPORTED_PACKAGES.put("com.bna.bnaplus", "Auto · BNA+");
+        SUPPORTED_PACKAGES.put("ar.com.bna.bnaplus", "Auto · BNA+");
+        // MODO
         SUPPORTED_PACKAGES.put("com.playdigital.modo", "Auto · MODO");
-        SUPPORTED_PACKAGES.put("com.bancogalicia.android", "Auto · Banco");
-        SUPPORTED_PACKAGES.put("ar.com.santander.rio.mbanking", "Auto · Banco");
-        SUPPORTED_PACKAGES.put("com.bbva.nxt_argentina", "Auto · Banco");
     }
 
     @Override

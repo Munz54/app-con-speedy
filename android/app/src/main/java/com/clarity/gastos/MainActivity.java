@@ -1,5 +1,6 @@
 package com.clarity.gastos;
 
+import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -18,10 +19,13 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -36,6 +40,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,24 +49,40 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity {
 
     private final ExecutorService ocrExecutor = Executors.newSingleThreadExecutor();
+    private ActivityResultLauncher<Intent> voiceLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
-        getWindow().setStatusBarColor(Color.parseColor("#09090B"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0E1113"));
+        getWindow().setStatusBarColor(Color.parseColor("#121824"));
+        getWindow().setNavigationBarColor(Color.parseColor("#161D2B"));
 
         View content = findViewById(android.R.id.content);
         if (content != null) {
-            content.setBackgroundColor(Color.parseColor("#09090B"));
+            content.setBackgroundColor(Color.parseColor("#121824"));
             ViewCompat.setOnApplyWindowInsetsListener(content, (v, windowInsets) -> {
                 Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                 return WindowInsetsCompat.CONSUMED;
             });
         }
+
+        voiceLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                String spokenText = "";
+                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                    ArrayList<String> matches = result.getData()
+                        .getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                    if (matches != null && !matches.isEmpty() && matches.get(0) != null) {
+                        spokenText = matches.get(0);
+                    }
+                }
+                dispatchVoiceResultToWeb(spokenText);
+            }
+        );
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().addJavascriptInterface(new ClarityNativeBridge(), "ClarityNative");
@@ -113,6 +134,29 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean startVoiceRecognition() {
+            try {
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR");
+                intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Decí tu gasto (ej: Gasté 5000 en café)");
+                if (intent.resolveActivity(getPackageManager()) == null) {
+                    return false;
+                }
+                runOnUiThread(() -> {
+                    try {
+                        voiceLauncher.launch(intent);
+                    } catch (Exception ignored) {
+                        dispatchVoiceResultToWeb("");
+                    }
+                });
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void processReceiptBase64(final String base64Data, final String mimeType, final String callbackId) {
             ocrExecutor.execute(() -> {
                 try {
@@ -136,6 +180,21 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+    }
+
+    private void dispatchVoiceResultToWeb(final String text) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                if (getBridge() == null || getBridge().getWebView() == null) return;
+                JSONObject res = new JSONObject();
+                res.put("text", text != null ? text : "");
+                String js =
+                    "window.dispatchEvent(new CustomEvent('clarity-voice-result', { detail: " +
+                    res.toString() +
+                    " }));";
+                getBridge().getWebView().evaluateJavascript(js, null);
+            } catch (Exception ignored) {}
+        });
     }
 
     private void resolveJsCallback(final String callbackId, final String text, final String previewDataUrl) {

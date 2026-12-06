@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Calendar, CheckCircle2, Minus, Moon, Plus, Sun, Trash2 } from 'lucide-react';
+import { Bell, Calendar, CheckCircle2, Minus, Plus, Settings, Trash2 } from 'lucide-react';
 import type { BudgetMap, ExpenseCategory, RecurringBill, Transaction } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
 import {
@@ -17,8 +17,7 @@ interface Props {
   alertEnabled: boolean;
   alertThreshold: number;
   resetDay: number;
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
+  onOpenSettings: () => void;
   onUpdateBudget: (cat: ExpenseCategory, nextVal: number) => void;
   onToggleAlert: () => void;
   onChangeAlertThreshold: (val: number) => void;
@@ -35,8 +34,7 @@ export const BudgetsView: React.FC<Props> = ({
   alertEnabled,
   alertThreshold,
   resetDay,
-  theme,
-  onToggleTheme,
+  onOpenSettings,
   onUpdateBudget,
   onToggleAlert,
   onChangeAlertThreshold,
@@ -50,8 +48,8 @@ export const BudgetsView: React.FC<Props> = ({
   const [billAmount, setBillAmount] = useState('');
   const [billDay, setBillDay] = useState('10');
   const [billCat, setBillCat] = useState<ExpenseCategory>('Servicios');
-  const monthExpenses = transactions.filter(
-    (t) => t.type === 'expense' && t.date.startsWith(getCurrentYearMonth())
+  const monthExpenses = transactions.filter((t) =>
+    t.date.startsWith(getCurrentYearMonth())
   );
 
   // Cálculo del porcentaje del mes transcurrido según el día de reinicio
@@ -78,15 +76,16 @@ export const BudgetsView: React.FC<Props> = ({
           <h1 className="text-xl font-bold tracking-tight">Límites</h1>
         </div>
         <button
-          onClick={onToggleTheme}
+          onClick={onOpenSettings}
           className="w-9 h-9 rounded-full flex items-center justify-center app-card"
+          aria-label="Ajustes"
         >
-          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          <Settings size={16} />
         </button>
       </header>
 
       {/* Resumen global con rayita del día del mes */}
-      <section className="rounded-3xl p-4 space-y-3 app-card">
+      <section className="rounded-3xl p-4 space-y-3 app-hero">
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs" style={{ color: 'var(--muted)' }}>
@@ -187,7 +186,7 @@ export const BudgetsView: React.FC<Props> = ({
               step={5}
               value={alertThreshold}
               onChange={(e) => onChangeAlertThreshold(Number(e.target.value))}
-              className="flex-1 accent-[#14B8A6]"
+              className="flex-1 accent-[#E87A48]"
             />
             <span className="font-bold tabular-nums w-9 text-right" style={{ color: 'var(--accent)' }}>
               {alertThreshold}%

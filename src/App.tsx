@@ -1,31 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart3, Check, Compass, Home, Plus, Share, X } from 'lucide-react';
+import { BarChart3, Check, Compass, Home, Plus, Undo2, X } from 'lucide-react';
 import type {
   AutoAppConfig,
   BudgetMap,
-  CategoryKey,
   ExpenseCategory,
-  ImpulseItem,
   InstallmentPlan,
   RecurringBill,
-  SavingsGoal,
   TabKey,
+  ThemeId,
   Transaction,
   TransactionSource,
-  WorthItRating,
+  WalletKey,
 } from './types';
 import {
   CATEGORY_META,
   EXPENSE_CATEGORIES,
   INITIAL_AUTO_APPS,
   INITIAL_BUDGETS,
-  INITIAL_GOALS,
-  INITIAL_IMPULSES,
   INITIAL_INSTALLMENT_PLANS,
   INITIAL_RECURRING,
   INITIAL_TRANSACTIONS,
+  THEME_OPTIONS,
+  WALLET_KEYS,
+  WALLET_META,
 } from './data/initialData';
-import { guessCategory, parseNotificationText } from './utils/parser';
+import { detectWalletFromText, guessCategory, parseNotificationText } from './utils/parser';
 import { HomeView } from './components/HomeView';
 import { MovementsView } from './components/MovementsView';
 import { StatsView } from './components/StatsView';
@@ -33,48 +32,47 @@ import { BudgetsView } from './components/BudgetsView';
 import { DecideView } from './components/DecideView';
 import { AutoCaptureView } from './components/AutoCaptureView';
 import { AddTransactionModal } from './components/AddTransactionModal';
+import { SettingsModal } from './components/SettingsModal';
+import { WeeklySummaryModal } from './components/WeeklySummaryModal';
 
-import { formatMoney, getCurrentYearMonth, getTodayIso, parseMoneyInput, roundMoney } from './utils/format';
+import { formatMoney, getTodayIso, parseMoneyInput, roundMoney } from './utils/format';
 
-const STORAGE_KEY = 'clarity_gastos_state_v4';
+const STORAGE_KEY = 'clarity_gastos_state_v6';
 
 interface SavedState {
   transactions: Transaction[];
   budgets: BudgetMap;
   autoApps: AutoAppConfig[];
-  goals: SavingsGoal[];
   recurring: RecurringBill[];
-  impulses: ImpulseItem[];
   installmentPlans: InstallmentPlan[];
-  savedByImpulse: number;
-  workHoursEnabled: boolean;
-  workHoursPerWeek: number;
-  theme: 'light' | 'dark';
+  themeId: ThemeId;
   alertEnabled: boolean;
   alertThreshold: number;
   resetDay: number;
+  weeklyNotifEnabled: boolean;
+  weeklyNotifDay: string;
 }
 
 function loadInitialState(): SavedState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('clarity_gastos_state_v5');
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedState>;
+      const validTheme = THEME_OPTIONS.some((t) => t.id === parsed.themeId)
+        ? (parsed.themeId as ThemeId)
+        : 'dark-blue-orange';
       return {
         transactions: parsed.transactions ?? INITIAL_TRANSACTIONS,
         budgets: parsed.budgets ?? INITIAL_BUDGETS,
         autoApps: parsed.autoApps ?? INITIAL_AUTO_APPS,
-        goals: parsed.goals ?? INITIAL_GOALS,
         recurring: parsed.recurring ?? INITIAL_RECURRING,
-        impulses: parsed.impulses ?? INITIAL_IMPULSES,
         installmentPlans: parsed.installmentPlans ?? INITIAL_INSTALLMENT_PLANS,
-        savedByImpulse: parsed.savedByImpulse ?? 0,
-        workHoursEnabled: parsed.workHoursEnabled ?? true,
-        workHoursPerWeek: parsed.workHoursPerWeek ?? 40,
-        theme: parsed.theme ?? 'dark',
+        themeId: validTheme,
         alertEnabled: parsed.alertEnabled ?? true,
         alertThreshold: parsed.alertThreshold ?? 80,
         resetDay: parsed.resetDay ?? 1,
+        weeklyNotifEnabled: parsed.weeklyNotifEnabled ?? true,
+        weeklyNotifDay: parsed.weeklyNotifDay ?? 'Domingo',
       };
     }
   } catch {
@@ -84,17 +82,14 @@ function loadInitialState(): SavedState {
     transactions: INITIAL_TRANSACTIONS,
     budgets: INITIAL_BUDGETS,
     autoApps: INITIAL_AUTO_APPS,
-    goals: INITIAL_GOALS,
     recurring: INITIAL_RECURRING,
-    impulses: INITIAL_IMPULSES,
     installmentPlans: INITIAL_INSTALLMENT_PLANS,
-    savedByImpulse: 0,
-    workHoursEnabled: true,
-    workHoursPerWeek: 40,
-    theme: 'dark',
+    themeId: 'dark-blue-orange',
     alertEnabled: true,
     alertThreshold: 80,
     resetDay: 1,
+    weeklyNotifEnabled: true,
+    weeklyNotifDay: 'Domingo',
   };
 }
 
@@ -106,26 +101,25 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>(initial.transactions);
   const [budgets, setBudgets] = useState<BudgetMap>(initial.budgets);
   const [autoApps, setAutoApps] = useState<AutoAppConfig[]>(initial.autoApps);
-  const [goals, setGoals] = useState<SavingsGoal[]>(initial.goals);
   const [recurring, setRecurring] = useState<RecurringBill[]>(initial.recurring);
-  const [impulses, setImpulses] = useState<ImpulseItem[]>(initial.impulses);
   const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlan[]>(
     initial.installmentPlans
   );
-  const [savedByImpulse, setSavedByImpulse] = useState<number>(initial.savedByImpulse);
-  const [workHoursEnabled, setWorkHoursEnabled] = useState<boolean>(initial.workHoursEnabled);
-  const [workHoursPerWeek, setWorkHoursPerWeek] = useState<number>(initial.workHoursPerWeek);
-  const [theme, setTheme] = useState<'light' | 'dark'>(initial.theme);
+  const [themeId, setThemeId] = useState<ThemeId>(initial.themeId);
   const [alertEnabled, setAlertEnabled] = useState<boolean>(initial.alertEnabled);
   const [alertThreshold, setAlertThreshold] = useState<number>(initial.alertThreshold);
   const [resetDay, setResetDay] = useState<number>(initial.resetDay);
+  const [weeklyNotifEnabled, setWeeklyNotifEnabled] = useState<boolean>(initial.weeklyNotifEnabled);
+  const [weeklyNotifDay, setWeeklyNotifDay] = useState<string>(initial.weeklyNotifDay);
   const [addOpen, setAddOpen] = useState(false);
-  const [iosBannerDismissed, setIosBannerDismissed] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [weeklySummaryOpen, setWeeklySummaryOpen] = useState(false);
 
   const [sharedReceipt, setSharedReceipt] = useState<{
     title: string;
     amount: string;
     category: ExpenseCategory;
+    wallet: WalletKey;
     fileName: string;
     previewDataUrl: string;
     rawText: string;
@@ -141,14 +135,13 @@ export default function App() {
       if (!detail) return;
       const combined = [detail.subject, detail.text, detail.fileName].filter(Boolean).join(' ');
       const parsed = parseNotificationText(combined, 'Comprobante');
-      const suggestedCat =
-        parsed && parsed.category !== 'Ingreso'
-          ? (parsed.category as ExpenseCategory)
-          : (guessCategory(combined, 'expense') as ExpenseCategory);
+      const suggestedCat = parsed ? parsed.category : guessCategory(combined);
+      const suggestedWallet = detectWalletFromText(combined) ?? 'Mercado Pago';
       setSharedReceipt({
         title: parsed?.title || detail.subject || 'Comprobante recibido',
         amount: parsed?.amount ? String(parsed.amount).replace('.', ',') : '',
         category: EXPENSE_CATEGORIES.includes(suggestedCat) ? suggestedCat : 'Otros',
+        wallet: suggestedWallet,
         fileName: detail.fileName || '',
         previewDataUrl: detail.previewDataUrl || '',
         rawText: detail.text || '',
@@ -202,8 +195,7 @@ export default function App() {
               id: 'tx-auto-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
               title: parsed.title,
               amount: parsed.amount,
-              type: parsed.type,
-              expenseKind: parsed.type === 'expense' ? 'variable' : undefined,
+              expenseKind: 'variable',
               category: parsed.category,
               source: src,
               date: parsed.date || getTodayIso(),
@@ -216,7 +208,7 @@ export default function App() {
           showBanner(
             'Captura automática',
             '⚡',
-            `Se registraron ${toAdd.length} movimiento(s) detectados`
+            `Se registraron ${toAdd.length} gasto(s) detectados`
           );
         }
       } catch {
@@ -229,26 +221,30 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', syncAndroidCapturedNotifications);
   }, [autoApps]);
 
-  const isIosBrowser =
-    typeof window !== 'undefined' &&
-    /iPad|iPhone|iPod/.test(navigator.userAgent) &&
-    !(window.navigator as unknown as { standalone?: boolean }).standalone &&
-    !window.matchMedia('(display-mode: standalone)').matches;
-
   const [pushBanner, setPushBanner] = useState<{
     app: string;
     short: string;
     text: string;
+    actionLabel?: string;
+    onAction?: () => void;
   } | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+
+  const isDark = themeId.startsWith('dark-');
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab, analysisSub]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-  }, [theme]);
+    document.documentElement.setAttribute('data-theme', themeId);
+    document.documentElement.classList.toggle('dark', isDark);
+    const opt = THEME_OPTIONS.find((t) => t.id === themeId);
+    if (opt) {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', opt.bg);
+    }
+  }, [themeId, isDark]);
 
   useEffect(() => {
     try {
@@ -256,17 +252,14 @@ export default function App() {
         transactions,
         budgets,
         autoApps,
-        goals,
         recurring,
-        impulses,
         installmentPlans,
-        savedByImpulse,
-        workHoursEnabled,
-        workHoursPerWeek,
-        theme,
+        themeId,
         alertEnabled,
         alertThreshold,
         resetDay,
+        weeklyNotifEnabled,
+        weeklyNotifDay,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -276,35 +269,92 @@ export default function App() {
     transactions,
     budgets,
     autoApps,
-    goals,
     recurring,
-    impulses,
     installmentPlans,
-    savedByImpulse,
-    workHoursEnabled,
-    workHoursPerWeek,
-    theme,
+    themeId,
     alertEnabled,
     alertThreshold,
     resetDay,
+    weeklyNotifEnabled,
+    weeklyNotifDay,
   ]);
 
-  const currentYM = getCurrentYearMonth();
-  const monthlyIncome =
-    transactions
-      .filter((t) => t.type === 'income' && t.date.startsWith(currentYM))
-      .reduce((s, t) => s + t.amount, 0);
-
-  function showBanner(app: string, short: string, text: string) {
+  function showBanner(
+    app: string,
+    short: string,
+    text: string,
+    action?: { label: string; onClick: () => void },
+    durationMs = 4500
+  ) {
     if (bannerTimerRef.current) {
       window.clearTimeout(bannerTimerRef.current);
     }
-    setPushBanner({ app, short, text });
+    setPushBanner({
+      app,
+      short,
+      text,
+      actionLabel: action?.label,
+      onAction: action?.onClick,
+    });
     bannerTimerRef.current = window.setTimeout(() => {
       setPushBanner(null);
       bannerTimerRef.current = null;
-    }, 2800);
+    }, durationMs);
   }
+
+  function triggerWeeklyNotification() {
+    setSettingsOpen(false);
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'granted') {
+        const n = new Notification('Clarity · Resumen semanal', {
+          body: 'Tocá para ver cuánto gastaste esta semana y tus estadísticas.',
+        });
+        n.onclick = () => {
+          window.focus();
+          setWeeklySummaryOpen(true);
+        };
+      } else if (Notification.permission !== 'denied') {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+    showBanner(
+      'Resumen semanal listo',
+      '📊',
+      'Tocá "Ver resumen" para revisar tus gastos de los últimos 7 días',
+      {
+        label: 'Ver resumen',
+        onClick: () => {
+          setPushBanner(null);
+          setWeeklySummaryOpen(true);
+        },
+      },
+      7000
+    );
+  }
+
+  // Disparar aviso semanal automático si hoy coincide con el día elegido (una vez por día)
+  useEffect(() => {
+    if (!weeklyNotifEnabled) return;
+    const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    const todayName = dayNames[new Date().getDay()];
+    const todayKey = `clarity_weekly_notified_${getTodayIso()}`;
+    if (todayName === weeklyNotifDay && !localStorage.getItem(todayKey)) {
+      localStorage.setItem(todayKey, '1');
+      showBanner(
+        'Resumen semanal',
+        '📊',
+        'Ya está listo tu resumen de gastos de la semana',
+        {
+          label: 'Ver resumen',
+          onClick: () => {
+            setPushBanner(null);
+            setWeeklySummaryOpen(true);
+          },
+        },
+        7000
+      );
+    }
+  }, [weeklyNotifEnabled, weeklyNotifDay]);
 
   function handleNavigate(nextTab: TabKey, subTab?: 'stats' | 'budgets') {
     setTab(nextTab);
@@ -313,25 +363,60 @@ export default function App() {
     }
   }
 
-  function handleAddTransaction(tx: Omit<Transaction, 'id'>) {
-    const created: Transaction = { ...tx, id: 'tx-' + Date.now() };
+  function handleAddTransaction(tx: Omit<Transaction, 'id'>, silentUndo = false) {
+    const created: Transaction = { ...tx, id: 'tx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5) };
     setTransactions((prev) => [created, ...prev]);
+    if (!silentUndo) {
+      showBanner(
+        'Gasto guardado',
+        '✓',
+        `${created.title} (-${formatMoney(created.amount)})`,
+        {
+          label: 'Deshacer',
+          onClick: () => {
+            setTransactions((prev) => prev.filter((item) => item.id !== created.id));
+            setPushBanner(null);
+          },
+        },
+        5500
+      );
+    }
   }
 
   function handleDeleteTransaction(id: string) {
+    const removed = transactions.find((t) => t.id === id);
     setTransactions((prev) => prev.filter((t) => t.id !== id));
+    if (removed) {
+      showBanner(
+        'Gasto eliminado',
+        '↺',
+        `${removed.title} (${formatMoney(removed.amount)})`,
+        {
+          label: 'Deshacer',
+          onClick: () => {
+            setTransactions((prev) => [removed, ...prev]);
+            setPushBanner(null);
+          },
+        },
+        5500
+      );
+    }
   }
 
-  function handleUpdateCategory(id: string, category: CategoryKey) {
-    setTransactions((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, category } : t))
-    );
+  function handleUndoLastExpense() {
+    const last = transactions[0];
+    if (!last) return;
+    handleDeleteTransaction(last.id);
   }
 
-  function handleUpdateWorthIt(id: string, worthIt: WorthItRating | undefined) {
+  function handleUpdateTransaction(
+    id: string,
+    patch: Partial<Pick<Transaction, 'title' | 'amount' | 'category' | 'wallet' | 'date'>>
+  ) {
     setTransactions((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, worthIt } : t))
+      prev.map((t) => (t.id === id ? { ...t, ...patch } : t))
     );
+    showBanner('Gasto actualizado', '✓', 'Se guardaron los cambios');
   }
 
   function handleUpdateBudget(cat: ExpenseCategory, nextVal: number) {
@@ -354,31 +439,11 @@ export default function App() {
       title: bill.title,
       category: bill.category,
       amount: bill.amount,
-      type: 'expense',
       expenseKind: 'fixed',
       source: 'Recurrente',
       date: getTodayIso(),
     });
     showBanner('Gasto fijo', '✓', `Registrado: ${bill.title}`);
-  }
-
-  function handleAddToGoal(goalId: string, amount: number) {
-    setGoals((prev) =>
-      prev.map((g) =>
-        g.id === goalId ? { ...g, current: Math.min(g.target, g.current + amount) } : g
-      )
-    );
-  }
-
-  function handleCreateGoal(name: string, target: number) {
-    setGoals((prev) => [
-      ...prev,
-      { id: 'g-' + Date.now(), name, emoji: '🎯', current: 0, target },
-    ]);
-  }
-
-  function handleDeleteGoal(goalId: string) {
-    setGoals((prev) => prev.filter((g) => g.id !== goalId));
   }
 
   function handleCreateBill(
@@ -395,43 +460,6 @@ export default function App() {
 
   function handleDeleteBill(billId: string) {
     setRecurring((prev) => prev.filter((b) => b.id !== billId));
-  }
-
-  function handleAddImpulse(title: string, amount: number, category: ExpenseCategory) {
-    const item: ImpulseItem = {
-      id: 'imp-' + Date.now(),
-      title,
-      amount,
-      category,
-      createdAt: Date.now(),
-      hoursWait: 48,
-    };
-    setImpulses((prev) => [item, ...prev]);
-    showBanner('Lo pienso 48 hs', '⏳', `Pausaste "${title}" por 48 horas`);
-  }
-
-  function handleSkipImpulse(id: string) {
-    const item = impulses.find((i) => i.id === id);
-    if (!item) return;
-    setImpulses((prev) => prev.filter((i) => i.id !== id));
-    setSavedByImpulse((s) => s + item.amount);
-    showBanner('¡Plata salvada!', '🛡️', `Ahorraste $${item.amount.toLocaleString('es-AR')} evitando "${item.title}"`);
-  }
-
-  function handleBuyImpulse(id: string) {
-    const item = impulses.find((i) => i.id === id);
-    if (!item) return;
-    setImpulses((prev) => prev.filter((i) => i.id !== id));
-    handleAddTransaction({
-      title: item.title,
-      amount: item.amount,
-      category: item.category,
-      type: 'expense',
-      expenseKind: 'variable',
-      source: 'Manual',
-      date: getTodayIso(),
-    });
-    showBanner('Compra registrada', '✓', `${item.title} agregado a tus gastos`);
   }
 
   function handleAddPlan(plan: Omit<InstallmentPlan, 'id'>) {
@@ -453,7 +481,6 @@ export default function App() {
       title: `${plan.title} (Cuota ${nextNum}/${plan.installments})`,
       amount: plan.monthlyAmount,
       category: plan.category,
-      type: 'expense',
       expenseKind: 'fixed',
       source: 'Recurrente',
       date: getTodayIso(),
@@ -477,7 +504,6 @@ export default function App() {
       title: installments > 1 ? `${title} (Cuota 1/${installments})` : title,
       amount: monthlyImpact,
       category,
-      type: 'expense',
       expenseKind: installments > 1 ? 'fixed' : 'variable',
       source: 'Manual',
       date: getTodayIso(),
@@ -497,14 +523,7 @@ export default function App() {
       });
     }
 
-    showBanner('Gasto registrado', '✓', `Se anotó ${title} en tus movimientos`);
-  }
-
-  function handleSendSavedToGoal(goalId: string) {
-    if (savedByImpulse <= 0) return;
-    handleAddToGoal(goalId, savedByImpulse);
-    showBanner('Meta impulsada', '🎯', `Sumaste $${savedByImpulse.toLocaleString('es-AR')} a tu meta`);
-    setSavedByImpulse(0);
+    showBanner('Gasto registrado', '✓', `Se anotó ${title} en tus gastos`);
   }
 
   function handleSimulateAuto(
@@ -518,8 +537,7 @@ export default function App() {
     handleAddTransaction({
       title: parsed.title,
       amount: parsed.amount,
-      type: parsed.type,
-      expenseKind: parsed.type === 'expense' ? 'variable' : undefined,
+      expenseKind: 'variable',
       category: parsed.category,
       source: parsed.source,
       date: getTodayIso(),
@@ -532,30 +550,36 @@ export default function App() {
     handleAddTransaction({
       title: title || 'Comprobante',
       amount,
-      type: 'expense',
       expenseKind: 'variable',
-      category: guessCategory(title, 'expense'),
+      category: guessCategory(title),
       source: 'Comprobante',
       date: date || getTodayIso(),
     });
     showBanner('Comprobante detectado', '📄', `Guardado: ${title} (-${formatMoney(amount)})`);
   }
 
+  function handleRegisterMeetingShare(title: string, amount: number) {
+    if (!amount || amount <= 0) return;
+    handleAddTransaction({
+      title: `${title} (Mi parte)`,
+      amount,
+      category: 'Ocio',
+      expenseKind: 'variable',
+      source: 'Manual',
+      date: getTodayIso(),
+    });
+  }
+
   function handleResetDemo() {
     setTransactions(INITIAL_TRANSACTIONS);
     setBudgets(INITIAL_BUDGETS);
     setAutoApps(INITIAL_AUTO_APPS);
-    setGoals(INITIAL_GOALS);
     setRecurring(INITIAL_RECURRING);
-    setImpulses(INITIAL_IMPULSES);
     setInstallmentPlans(INITIAL_INSTALLMENT_PLANS);
-    setSavedByImpulse(0);
     setAlertThreshold(80);
     setResetDay(1);
     showBanner('Clarity', '↺', 'App reiniciada en $0');
   }
-
-  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   return (
     <div
@@ -567,21 +591,18 @@ export default function App() {
         style={{
           backgroundColor: 'var(--bg)',
           borderColor: 'var(--border)',
-          boxShadow:
-            theme === 'dark'
-              ? '0 24px 60px rgba(0,0,0,0.55)'
-              : '0 20px 50px rgba(24,23,22,0.08)',
+          boxShadow: isDark
+            ? '0 24px 60px rgba(0,0,0,0.55)'
+            : '0 20px 50px rgba(24,23,22,0.08)',
         }}
       >
-        {/* Snackbar flotante inferior (no tapa el header y se cierra al tocar) */}
+        {/* Snackbar flotante inferior con botón de Deshacer o Ver resumen */}
         {pushBanner && (
-          <div
-            onClick={() => setPushBanner(null)}
-            className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[calc(100%-28px)] max-w-[398px] z-40 animate-slide-up cursor-pointer"
-          >
+          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[calc(100%-28px)] max-w-[398px] z-40 animate-slide-up">
             <div className="rounded-2xl shadow-2xl p-3 flex items-center gap-3 app-card">
               <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold shrink-0"
+                onClick={() => setPushBanner(null)}
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 cursor-pointer"
                 style={{
                   backgroundColor: 'var(--accent-soft)',
                   color: 'var(--accent)',
@@ -590,88 +611,60 @@ export default function App() {
               >
                 {pushBanner.short}
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold truncate">{pushBanner.app}</span>
-                  <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0"
-                    style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
-                  >
-                    <Check size={11} />
-                    Listo
-                  </span>
-                </div>
+              <div onClick={() => setPushBanner(null)} className="min-w-0 flex-1 cursor-pointer">
+                <div className="text-xs font-bold truncate">{pushBanner.app}</div>
                 <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
                   {pushBanner.text}
                 </p>
               </div>
+              {pushBanner.actionLabel && pushBanner.onAction ? (
+                <button
+                  onClick={pushBanner.onAction}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0"
+                  style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+                >
+                  {pushBanner.actionLabel === 'Deshacer' && <Undo2 size={12} />}
+                  <span>{pushBanner.actionLabel}</span>
+                </button>
+              ) : (
+                <span
+                  onClick={() => setPushBanner(null)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer"
+                  style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
+                >
+                  <Check size={11} />
+                  Listo
+                </span>
+              )}
             </div>
           </div>
         )}
 
         {/* Pantalla activa */}
         <main className="flex-1 px-4 safe-top pb-28">
-          {/* Guía rápida para instalar en iPhone (solo visible en Safari antes de instalar) */}
-          {isIosBrowser && !iosBannerDismissed && (
-            <div className="mb-3 rounded-2xl p-3 flex items-center justify-between gap-2.5 text-xs app-card">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                  style={{
-                    backgroundColor: 'var(--accent-soft)',
-                    color: 'var(--accent)',
-                    border: '1px solid var(--accent-border)',
-                  }}
-                >
-                  <Share size={15} />
-                </div>
-                <div className="leading-snug">
-                  <div className="font-semibold">Instalá Clarity en tu iPhone</div>
-                  <div style={{ color: 'var(--muted)' }}>
-                    Tocá <strong>Compartir</strong> abajo → <strong>Agregar a inicio</strong>
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => setIosBannerDismissed(true)}
-                className="p-1.5 rounded-lg shrink-0 app-subcard"
-                aria-label="Cerrar"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          )}
-
           {tab === 'home' && (
             <HomeView
               transactions={transactions}
               budgets={budgets}
               autoApps={autoApps}
-              goals={goals}
               recurring={recurring}
-              theme={theme}
               alertEnabled={alertEnabled}
               alertThreshold={alertThreshold}
               resetDay={resetDay}
-              onToggleTheme={toggleTheme}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenWeeklySummary={() => setWeeklySummaryOpen(true)}
+              onUndoLastExpense={handleUndoLastExpense}
               onNavigate={handleNavigate}
               onPayBill={handlePayBill}
-              onAddToGoal={handleAddToGoal}
-              onCreateGoal={handleCreateGoal}
-              onDeleteGoal={handleDeleteGoal}
             />
           )}
 
           {tab === 'movements' && (
             <MovementsView
               transactions={transactions}
-              monthlyIncome={monthlyIncome}
-              workHoursEnabled={workHoursEnabled}
-              workHoursPerWeek={workHoursPerWeek}
               onBack={() => setTab('home')}
               onDelete={handleDeleteTransaction}
-              onUpdateCategory={handleUpdateCategory}
-              onUpdateWorthIt={handleUpdateWorthIt}
+              onUpdateTransaction={handleUpdateTransaction}
             />
           )}
 
@@ -714,8 +707,7 @@ export default function App() {
               {analysisSub === 'stats' ? (
                 <StatsView
                   transactions={transactions}
-                  theme={theme}
-                  onToggleTheme={toggleTheme}
+                  onOpenSettings={() => setSettingsOpen(true)}
                   onGoBudgets={() => setAnalysisSub('budgets')}
                 />
               ) : (
@@ -726,8 +718,7 @@ export default function App() {
                   alertEnabled={alertEnabled}
                   alertThreshold={alertThreshold}
                   resetDay={resetDay}
-                  theme={theme}
-                  onToggleTheme={toggleTheme}
+                  onOpenSettings={() => setSettingsOpen(true)}
                   onUpdateBudget={handleUpdateBudget}
                   onToggleAlert={() => setAlertEnabled((v) => !v)}
                   onChangeAlertThreshold={setAlertThreshold}
@@ -744,24 +735,12 @@ export default function App() {
             <DecideView
               transactions={transactions}
               budgets={budgets}
-              impulses={impulses}
               installmentPlans={installmentPlans}
-              savedByImpulse={savedByImpulse}
-              goals={goals}
-              workHoursEnabled={workHoursEnabled}
-              workHoursPerWeek={workHoursPerWeek}
-              resetDay={resetDay}
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              onToggleWorkHours={() => setWorkHoursEnabled((v) => !v)}
-              onChangeWorkHoursPerWeek={setWorkHoursPerWeek}
-              onAddImpulse={handleAddImpulse}
-              onSkipImpulse={handleSkipImpulse}
-              onBuyImpulse={handleBuyImpulse}
+              onOpenSettings={() => setSettingsOpen(true)}
               onRegisterSimulated={handleRegisterSimulated}
+              onRegisterMeetingShare={handleRegisterMeetingShare}
               onDeletePlan={handleDeletePlan}
               onAdvancePlan={handleAdvancePlan}
-              onSendSavedToGoal={handleSendSavedToGoal}
             />
           )}
 
@@ -769,9 +748,8 @@ export default function App() {
             <AutoCaptureView
               autoApps={autoApps}
               transactions={transactions}
-              theme={theme}
               onBack={() => setTab('home')}
-              onToggleTheme={toggleTheme}
+              onOpenSettings={() => setSettingsOpen(true)}
               onToggleApp={handleToggleApp}
               onSimulateAuto={handleSimulateAuto}
               onAddParsedReceipt={handleAddParsedReceipt}
@@ -814,28 +792,49 @@ export default function App() {
             style={{ color: tab === 'decide' ? 'var(--accent)' : 'var(--muted)' }}
           >
             <Compass size={20} />
-            <span>Decidir</span>
+            <span>Cuotas</span>
           </button>
 
           <button
             onClick={() => setAddOpen(true)}
             className="w-11 h-11 rounded-2xl shadow-md flex items-center justify-center transition hover:scale-105"
             style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
-            aria-label="Agregar movimiento"
+            aria-label="Agregar gasto"
           >
             <Plus size={22} strokeWidth={2.5} />
           </button>
         </nav>
 
-        {/* Modal Agregar Movimiento */}
+        {/* Modal Agregar Gasto */}
         {addOpen && (
           <AddTransactionModal
+            existingTransactions={transactions}
             onClose={() => setAddOpen(false)}
-            onSave={handleAddTransaction}
+            onSave={(tx) => handleAddTransaction(tx)}
             onSavePlan={handleAddPlan}
-            onAutoSavedReceipt={(title, amt) =>
-              showBanner('Comprobante detectado', '📄', `${title} (-${formatMoney(amt)})`)
-            }
+          />
+        )}
+
+        {/* Modal Ajustes y Temas (6 paletas + notificación semanal) */}
+        {settingsOpen && (
+          <SettingsModal
+            themeId={themeId}
+            weeklyNotifEnabled={weeklyNotifEnabled}
+            weeklyNotifDay={weeklyNotifDay}
+            onSelectTheme={setThemeId}
+            onToggleWeeklyNotif={() => setWeeklyNotifEnabled((v) => !v)}
+            onChangeWeeklyNotifDay={setWeeklyNotifDay}
+            onTestWeeklyNotif={triggerWeeklyNotification}
+            onOpenAutoCapture={() => setTab('auto')}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+
+        {/* Modal Resumen Semanal */}
+        {weeklySummaryOpen && (
+          <WeeklySummaryModal
+            transactions={transactions}
+            onClose={() => setWeeklySummaryOpen(false)}
           />
         )}
 
@@ -850,17 +849,12 @@ export default function App() {
                 handleAddTransaction({
                   title: sharedReceipt.title.trim() || 'Comprobante',
                   amount: amt,
-                  type: 'expense',
                   expenseKind: 'variable',
                   category: sharedReceipt.category,
+                  wallet: sharedReceipt.wallet,
                   source: 'Comprobante',
                   date: getTodayIso(),
                 });
-                showBanner(
-                  'Comprobante guardado',
-                  '📄',
-                  `${sharedReceipt.title} (-${formatMoney(amt)})`
-                );
                 setSharedReceipt(null);
               }}
               className="w-full max-w-md max-h-[90vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 animate-slide-up app-card"
@@ -933,6 +927,29 @@ export default function App() {
                     color: 'var(--text)',
                   }}
                 />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {WALLET_KEYS.map((wKey) => {
+                  const w = WALLET_META[wKey];
+                  const active = sharedReceipt.wallet === wKey;
+                  return (
+                    <button
+                      type="button"
+                      key={wKey}
+                      onClick={() => setSharedReceipt({ ...sharedReceipt, wallet: wKey })}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5"
+                      style={
+                        active
+                          ? { backgroundColor: w.softBg, color: w.color, borderColor: w.color }
+                          : { backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)' }
+                      }
+                    >
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: w.color }} />
+                      {w.label}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap gap-1.5">

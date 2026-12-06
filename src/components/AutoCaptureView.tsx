@@ -6,15 +6,14 @@ import {
   Download,
   FileText,
   Loader2,
-  Moon,
   RotateCcw,
   Settings,
   ShieldCheck,
   Sparkles,
-  Sun,
   Upload,
 } from 'lucide-react';
-import type { AutoAppConfig, Transaction, TransactionSource } from '../types';
+import type { AutoAppConfig, Transaction, TransactionSource, WalletKey } from '../types';
+import { WALLET_META } from '../data/initialData';
 import { parseNotificationText } from '../utils/parser';
 import { exportTransactionsCSV, formatMoney, parseMoneyInput } from '../utils/format';
 import { extractReceiptFromFile } from '../utils/receiptOcr';
@@ -22,9 +21,8 @@ import { extractReceiptFromFile } from '../utils/receiptOcr';
 interface Props {
   autoApps: AutoAppConfig[];
   transactions: Transaction[];
-  theme: 'light' | 'dark';
   onBack: () => void;
-  onToggleTheme: () => void;
+  onOpenSettings: () => void;
   onToggleApp: (id: string) => void;
   onSimulateAuto: (
     appLabel: string,
@@ -39,9 +37,8 @@ interface Props {
 export const AutoCaptureView: React.FC<Props> = ({
   autoApps,
   transactions,
-  theme,
   onBack,
-  onToggleTheme,
+  onOpenSettings,
   onToggleApp,
   onSimulateAuto,
   onAddParsedReceipt,
@@ -138,10 +135,11 @@ export const AutoCaptureView: React.FC<Props> = ({
           </div>
         </div>
         <button
-          onClick={onToggleTheme}
+          onClick={onOpenSettings}
           className="w-9 h-9 rounded-full flex items-center justify-center app-card"
+          aria-label="Ajustes"
         >
-          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          <Settings size={16} />
         </button>
       </div>
 
@@ -169,8 +167,8 @@ export const AutoCaptureView: React.FC<Props> = ({
               <div className="font-semibold">Permiso de notificaciones en Android</div>
               <div style={{ color: 'var(--muted)' }}>
                 {notifAccessGranted
-                  ? 'Activo: Clarity captura tus pagos automáticamente'
-                  : 'Activalo una sola vez para leer avisos de Mercado Pago y bancos'}
+                  ? 'Activo: Clarity captura tus gastos automáticamente'
+                  : 'Activalo una sola vez para leer avisos de Mercado Pago, Cuenta DNI, BNA+ y MODO'}
               </div>
             </div>
             {notifAccessGranted ? (
@@ -198,40 +196,48 @@ export const AutoCaptureView: React.FC<Props> = ({
       {/* Idea 1: Apps financieras */}
       <div className="space-y-2">
         <div className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
-          Billeteras y bancos escuchados
+          Billeteras escuchadas (Android)
         </div>
-        {autoApps.map((app) => (
-          <div
-            key={app.id}
-            className="flex items-center justify-between p-3 rounded-2xl app-card"
-          >
-            <div className="flex items-center gap-3">
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold"
-                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-              >
-                {app.short}
-              </div>
-              <div>
-                <div className="text-xs font-semibold">{app.name}</div>
-                <div className="text-xs" style={{ color: 'var(--muted)' }}>
-                  {app.active ? 'Escuchando notificaciones' : 'Desactivado'}
+        {autoApps.map((app) => {
+          const wMeta = WALLET_META[app.name as WalletKey];
+          return (
+            <div
+              key={app.id}
+              className="flex items-center justify-between p-3 rounded-2xl app-card"
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold"
+                  style={{
+                    backgroundColor: wMeta ? wMeta.softBg : 'var(--accent-soft)',
+                    color: wMeta ? wMeta.color : 'var(--accent)',
+                  }}
+                >
+                  {app.short}
+                </div>
+                <div>
+                  <div className="text-xs font-semibold">{app.name}</div>
+                  <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                    {app.active ? 'Escuchando notificaciones' : 'Desactivado'}
+                  </div>
                 </div>
               </div>
+              <button
+                onClick={() => onToggleApp(app.id)}
+                className="w-11 h-6 rounded-full p-0.5 transition"
+                style={{
+                  backgroundColor: app.active ? (wMeta ? wMeta.color : 'var(--accent)') : 'var(--border)',
+                }}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    app.active ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
             </div>
-            <button
-              onClick={() => onToggleApp(app.id)}
-              className="w-11 h-6 rounded-full p-0.5 transition"
-              style={{ backgroundColor: app.active ? 'var(--accent)' : 'var(--border)' }}
-            >
-              <div
-                className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  app.active ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Idea 3: Compartir / Subir comprobante con OCR real */}
@@ -241,7 +247,7 @@ export const AutoCaptureView: React.FC<Props> = ({
           <span>Subir comprobante (detecta y agrega solo)</span>
         </div>
         <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-          Subí una captura o PDF de tu comprobante (o tocá <strong>Compartir comprobante</strong> desde Mercado Pago). Si detecta el monto, lo guarda automáticamente.
+          Subí una captura o PDF de tu comprobante (o tocá <strong>Compartir comprobante</strong> desde Mercado Pago, Cuenta DNI, BNA+ o MODO). Si detecta el monto, lo guarda automáticamente.
         </p>
 
         <label

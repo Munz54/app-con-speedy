@@ -1,16 +1,15 @@
-import type { CategoryKey, TransactionSource, TransactionType } from '../types';
+import type { ExpenseCategory, Transaction, TransactionSource, WalletKey } from '../types';
 import { getTodayIso } from './format';
 
 export interface ParsedMovement {
   title: string;
   amount: number;
-  type: TransactionType;
-  category: CategoryKey;
+  category: ExpenseCategory;
   source: TransactionSource;
   date: string;
 }
 
-const KEYWORD_CATEGORIES: Array<{ category: CategoryKey; words: string[] }> = [
+const KEYWORD_CATEGORIES: Array<{ category: ExpenseCategory; words: string[] }> = [
   {
     category: 'Transporte',
     words: [
@@ -80,8 +79,7 @@ function matchesWholeWord(lowerText: string, word: string): boolean {
   return re.test(lowerText);
 }
 
-export function guessCategory(text: string, type: TransactionType): CategoryKey {
-  if (type === 'income') return 'Ingreso';
+export function guessCategory(text: string): ExpenseCategory {
   const lower = text.toLowerCase();
   for (const item of KEYWORD_CATEGORIES) {
     if (item.words.some((w) => matchesWholeWord(lower, w))) {
@@ -258,9 +256,9 @@ export function extractBestAmount(rawText: string): number {
   return 0;
 }
 
-const IGNORED_MERCHANT_PHRASES = /^(?:pago|transferencia|envío|envio|dinero|operación|operacion|comprobante|mercado\s*pago|brubank|ualá|uala|modo|las\s+\d|el\s+acto|cuenta|caja\s+de\s+ahorro|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/i;
+const IGNORED_MERCHANT_PHRASES = /^(?:pago|transferencia|envío|envio|dinero|operación|operacion|comprobante|mercado\s*pago|cuenta\s*dni|bna\+?|modo|las\s+\d|el\s+acto|cuenta|caja\s+de\s+ahorro|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/i;
 
-function extractMerchantTitle(rawText: string, isIncome: boolean): string {
+function extractMerchantTitle(rawText: string): string {
   const lines = rawText
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -307,7 +305,7 @@ function extractMerchantTitle(rawText: string, isIncome: boolean): string {
     }
   }
 
-  return isIncome ? 'Transferencia recibida' : 'Comprobante de gasto';
+  return 'Comprobante de gasto';
 }
 
 export function parseNotificationText(
@@ -317,11 +315,9 @@ export function parseNotificationText(
   const clean = rawText.trim();
   if (!clean) return null;
 
-  const amount = extractBestAmount(clean);
-  if (!amount) return null;
-
+  // Ignorar notificaciones de ingresos/dinero recibido (app 100% enfocada en gastos)
   const lower = clean.toLowerCase();
-  const isIncome =
+  const isIncoming =
     lower.includes('recibiste') ||
     lower.includes('te transfirieron') ||
     lower.includes('te envió') ||
@@ -329,18 +325,19 @@ export function parseNotificationText(
     lower.includes('acreditó') ||
     lower.includes('acredito') ||
     lower.includes('depósito recibido') ||
-    lower.includes('cobro recibido') ||
-    lower.includes('sueldo');
+    lower.includes('cobro recibido');
+  if (isIncoming) return null;
 
-  const type: TransactionType = isIncome ? 'income' : 'expense';
-  const title = extractMerchantTitle(clean, isIncome);
-  const category = guessCategory(clean + ' ' + title, type);
+  const amount = extractBestAmount(clean);
+  if (!amount) return null;
+
+  const title = extractMerchantTitle(clean);
+  const category = guessCategory(clean + ' ' + title);
   const date = extractReceiptDate(clean);
 
   return {
     title,
     amount,
-    type,
     category,
     source,
     date,
@@ -349,4 +346,143 @@ export function parseNotificationText(
 
 export function parseReceiptText(rawText: string): ParsedMovement | null {
   return parseNotificationText(rawText, 'Comprobante');
+}
+
+export interface ParsedVoiceExpense {
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  wallet?: WalletKey;
+}
+
+export function detectWalletFromText(text: string): WalletKey | undefined {
+  const lower = text.toLowerCase();
+  if (lower.includes('mercado pago') || lower.includes('mercadopago') || /\bmp\b/.test(lower)) {
+    return 'Mercado Pago';
+  }
+  if (lower.includes('cuenta dni') || /\bdni\b/.test(lower)) {
+    return 'Cuenta DNI';
+  }
+  if (lower.includes('bna') || lower.includes('banco nacion') || lower.includes('banco nación')) {
+    return 'BNA+';
+  }
+  if (/\bmodo\b/.test(lower)) {
+    return 'MODO';
+  }
+  if (lower.includes('efectivo') || lower.includes('plata') || lower.includes('cash')) {
+    return 'Efectivo';
+  }
+  if (lower.includes('tarjeta') || lower.includes('credito') || lower.includes('crédito') || lower.includes('debito') || lower.includes('débito')) {
+    return 'Tarjeta';
+  }
+  return undefined;
+}
+
+/**
+ * Parsea un gasto dictado por voz en español argentino.
+ * Ej: "Gasté 5000 en café", "Pagué 12.500 pesos en supermercado con mercado pago",
+ *     "Gasté 6,50 en kiosco", "3500 en uber con cuenta dni".
+ */
+export function parseVoiceExpense(transcript: string): ParsedVoiceExpense | null {
+  const clean = transcript.trim();
+  if (!clean) return null;
+
+  // Normalizar frases habladas tipo "5 mil" -> "5000", "15 mil" -> "15000"
+  const normalized = clean
+    .replace(/\b(\d{1,3})\s*mil\b/gi, (_, n: string) => String(Number(n) * 1000))
+    .replace(/\bmedio\s+kilo\b/gi, '');
+
+  const amount = extractBestAmount(normalized);
+  if (!amount || amount <= 0) return null;
+
+  const lower = normalized.toLowerCase();
+  const wallet = detectWalletFromText(lower);
+
+  // Limpiar mención de billetera antes de extraer el comercio/motivo
+  const withoutWallet = normalized
+    .replace(
+      /\b(con|por|en|desde|usando)\s+(mercado\s*pago|mp|cuenta\s*dni|bna\+?|banco\s*naci[oó]n|modo|efectivo|tarjeta(\s+de\s+(cr[eé]dito|d[eé]bito))?)\b/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Buscar motivo después de "en ..." o "de ..." o "para ..."
+  let title = '';
+  const prepMatch = withoutWallet.match(/\b(?:en|de|para)\s+(?:el|la|los|las|un|una)?\s*([A-Za-zÁÉÍÓÚáéíóúÑñ0-9\s.'&-]{2,45})/i);
+  if (prepMatch?.[1]) {
+    title = prepMatch[1].trim();
+  }
+
+  if (!title) {
+    title = withoutWallet
+      .replace(/\$?\s*\d[\d.,\s]{0,12}/g, ' ')
+      .replace(/\b(gast[eé]|pagu[eé]|compr[eé]|puse|sal[ií]o|sali[oó]|fueron|pesos?|ars|hoy|ayer)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  const finalTitle = title
+    ? title.charAt(0).toUpperCase() + title.slice(1)
+    : 'Gasto por voz';
+
+  const category = guessCategory(`${clean} ${finalTitle}`);
+
+  return {
+    title: finalTitle.slice(0, 42),
+    amount,
+    category,
+    wallet,
+  };
+}
+
+/**
+ * Detecta si un gasto nuevo podría ser duplicado de uno ya existente
+ * (mismo monto en el mismo día, o mismo monto y título muy parecido).
+ */
+export function findDuplicateTransaction(
+  transactions: Transaction[],
+  candidate: { amount: number; date: string; title?: string }
+): Transaction | null {
+  if (!candidate.amount || candidate.amount <= 0) return null;
+  const candTitle = (candidate.title || '').trim().toLowerCase();
+
+  for (const tx of transactions) {
+    const sameAmount = Math.abs(tx.amount - candidate.amount) < 0.01;
+    if (!sameAmount) continue;
+
+    if (tx.date === candidate.date) {
+      return tx;
+    }
+
+    if (candTitle.length >= 3 && tx.title.trim().toLowerCase() === candTitle) {
+      // Misma compra y mismo monto dentro de 1 día de diferencia
+      const d1 = new Date(tx.date + 'T00:00:00').getTime();
+      const d2 = new Date(candidate.date + 'T00:00:00').getTime();
+      if (!Number.isNaN(d1) && !Number.isNaN(d2) && Math.abs(d1 - d2) <= 86400000) {
+        return tx;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Devuelve un Set con los IDs de gastos que comparten exactamente mismo monto y misma fecha.
+ */
+export function getDuplicateTransactionIds(transactions: Transaction[]): Set<string> {
+  const counts = new Map<string, string[]>();
+  for (const tx of transactions) {
+    const key = `${tx.date}|${tx.amount.toFixed(2)}`;
+    const list = counts.get(key) ?? [];
+    list.push(tx.id);
+    counts.set(key, list);
+  }
+  const dupIds = new Set<string>();
+  for (const ids of counts.values()) {
+    if (ids.length > 1) {
+      ids.forEach((id) => dupIds.add(id));
+    }
+  }
+  return dupIds;
 }

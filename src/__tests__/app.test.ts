@@ -1,40 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import {
+  detectWalletFromText,
   extractBestAmount,
   extractReceiptDate,
+  findDuplicateTransaction,
+  getDuplicateTransactionIds,
   guessCategory,
   parseFlexibleAmount,
   parseNotificationText,
   parseReceiptText,
+  parseVoiceExpense,
 } from '../utils/parser';
+import { calculateMeetingSplit } from '../utils/splitCalculator';
 import {
   formatCompact,
   formatDateFull,
   formatDateShort,
   formatMoney,
-  formatWorkHours,
   parseMoneyInput,
 } from '../utils/format';
 import {
   EXPENSE_CATEGORIES,
+  INITIAL_AUTO_APPS,
   INITIAL_BUDGETS,
-  INITIAL_GOALS,
-  INITIAL_IMPULSES,
   INITIAL_INSTALLMENT_PLANS,
   INITIAL_RECURRING,
   INITIAL_TRANSACTIONS,
+  THEME_OPTIONS,
+  resolveTransactionWallet,
 } from '../data/initialData';
 
-describe('Estado inicial limpio en $0', () => {
-  it('arranca sin gastos, ingresos, metas, cuotas ni impulsos precargados', () => {
+describe('Estado inicial limpio en $0 y billeteras Android', () => {
+  it('arranca sin gastos, fijos ni cuotas precargadas y con las 4 billeteras pedidas', () => {
     expect(INITIAL_TRANSACTIONS).toHaveLength(0);
-    expect(INITIAL_GOALS).toHaveLength(0);
     expect(INITIAL_RECURRING).toHaveLength(0);
-    expect(INITIAL_IMPULSES).toHaveLength(0);
     expect(INITIAL_INSTALLMENT_PLANS).toHaveLength(0);
     for (const cat of EXPENSE_CATEGORIES) {
       expect(INITIAL_BUDGETS[cat]).toBe(0);
     }
+    expect(INITIAL_AUTO_APPS.map((a) => a.name)).toEqual([
+      'Mercado Pago',
+      'Cuenta DNI',
+      'BNA+',
+      'MODO',
+    ]);
   });
 });
 
@@ -87,7 +96,6 @@ describe('parseReceiptText — comprobantes reales (Mercado Pago, Bancos, Ticket
     expect(parsed!.amount).toBe(18500);
     expect(parsed!.title).toBe('Panadería La Espiga');
     expect(parsed!.category).toBe('Comida');
-    expect(parsed!.type).toBe('expense');
     expect(parsed!.date).toBe('2026-12-06');
   });
 
@@ -201,22 +209,23 @@ describe('parseNotificationText — notificaciones push de billeteras', () => {
     expect(res!.amount).toBe(8900);
     expect(res!.title).toBe('Carrefour Express');
     expect(res!.category).toBe('Comida');
-    expect(res!.type).toBe('expense');
   });
 
-  it('detecta transferencia recibida como ingreso', () => {
-    const res = parseNotificationText('Recibiste una transferencia de $45.000 de Lucas', 'Auto · Brubank');
-    expect(res).not.toBeNull();
-    expect(res!.amount).toBe(45000);
-    expect(res!.type).toBe('income');
-    expect(res!.category).toBe('Ingreso');
+  it('ignora transferencias recibidas (solo registra gastos)', () => {
+    const res = parseNotificationText('Recibiste una transferencia de $45.000 de Lucas', 'Auto · MODO');
+    expect(res).toBeNull();
   });
 
-  it('detecta gasto en SUBE / Transporte desde Ualá', () => {
-    const res = parseNotificationText('Compra aprobada por $4.500 en SUBE', 'Auto · Ualá');
+  it('detecta gasto en SUBE / Transporte desde Cuenta DNI y BNA+', () => {
+    const res = parseNotificationText('Compra aprobada por $4.500 en SUBE', 'Auto · Cuenta DNI');
     expect(res).not.toBeNull();
     expect(res!.amount).toBe(4500);
     expect(res!.category).toBe('Transporte');
+
+    const bna = parseNotificationText('Pagaste $12.300 en YPF', 'Auto · BNA+');
+    expect(bna).not.toBeNull();
+    expect(bna!.amount).toBe(12300);
+    expect(bna!.category).toBe('Transporte');
   });
 
   it('detecta gasto en Farmacity / Salud y no confunde "Pagaste" con "gas"', () => {
@@ -228,7 +237,7 @@ describe('parseNotificationText — notificaciones push de billeteras', () => {
     const nike = parseNotificationText('Pagaste $89.000 en Nike Alto Palermo', 'Auto · MP');
     expect(nike!.category).toBe('Compras');
 
-    const cine = parseNotificationText('Pagaste $18.500 en Cine Hoyts', 'Auto · Ualá');
+    const cine = parseNotificationText('Pagaste $18.500 en Cine Hoyts', 'Auto · MODO');
     expect(cine!.category).toBe('Ocio');
 
     const unknown = parseNotificationText('Pagaste $12.000 en Estudio Jurídico', 'Auto · MP');
@@ -255,15 +264,106 @@ describe('Utilidades de formato, fechas y cálculos', () => {
     expect(extractReceiptDate('15/03/26')).toBe('2026-03-15');
   });
 
-  it('calcula horas de trabajo sin dividir por cero cuando ingreso es $0', () => {
-    expect(formatWorkHours(25000, 0, 40)).toBe('5 h');
-    expect(formatWorkHours(50000, 866000, 40)).toBe('10 h');
+  it('categoriza palabras clave principales', () => {
+    expect(guessCategory('PedidosYa Hamburguesas')).toBe('Comida');
+    expect(guessCategory('Cine Hoyts')).toBe('Ocio');
+    expect(guessCategory('Zapatillas Nike')).toBe('Compras');
+    expect(guessCategory('Farmacity')).toBe('Salud');
+  });
+});
+
+describe('Nuevas funciones: Voz, Reuniones, Duplicados y 6 Temas', () => {
+  it('parsea gastos dictados por voz con monto, descripción, categoría y billetera', () => {
+    const v1 = parseVoiceExpense('Gasté 5000 en café con Mercado Pago');
+    expect(v1).not.toBeNull();
+    expect(v1!.amount).toBe(5000);
+    expect(v1!.title.toLowerCase()).toContain('café');
+    expect(v1!.category).toBe('Comida');
+    expect(v1!.wallet).toBe('Mercado Pago');
+
+    const v2 = parseVoiceExpense('Pagué 15 mil en nafta con Cuenta DNI');
+    expect(v2).not.toBeNull();
+    expect(v2!.amount).toBe(15000);
+    expect(v2!.category).toBe('Transporte');
+    expect(v2!.wallet).toBe('Cuenta DNI');
+
+    const v3 = parseVoiceExpense('Gasté 6,50 en kiosco');
+    expect(v3).not.toBeNull();
+    expect(v3!.amount).toBe(6.5);
   });
 
-  it('categoriza palabras clave principales', () => {
-    expect(guessCategory('PedidosYa Hamburguesas', 'expense')).toBe('Comida');
-    expect(guessCategory('Cine Hoyts', 'expense')).toBe('Ocio');
-    expect(guessCategory('Zapatillas Nike', 'expense')).toBe('Compras');
-    expect(guessCategory('Sueldo', 'income')).toBe('Ingreso');
+  it('divide gastos de reunión correctamente (50 + 30 + tres en 0 = 80 / 5 = 16 c/u)', () => {
+    const res = calculateMeetingSplit([
+      { id: '1', name: 'Juan', paid: 50 },
+      { id: '2', name: 'Pedro', paid: 30 },
+      { id: '3', name: 'Ana', paid: 0 },
+      { id: '4', name: 'Luis', paid: 0 },
+      { id: '5', name: 'Sofi', paid: 0 },
+    ]);
+    expect(res.total).toBe(80);
+    expect(res.count).toBe(5);
+    expect(res.perPerson).toBe(16);
+    const totalToJuan = res.transfers
+      .filter((t) => t.to === 'Juan')
+      .reduce((s, t) => s + t.amount, 0);
+    const totalToPedro = res.transfers
+      .filter((t) => t.to === 'Pedro')
+      .reduce((s, t) => s + t.amount, 0);
+    expect(totalToJuan).toBe(34);
+    expect(totalToPedro).toBe(14);
+  });
+
+  it('detecta gastos duplicados (mismo monto y fecha)', () => {
+    const txs = [
+      {
+        id: 'tx-1',
+        title: 'Café',
+        category: 'Comida' as const,
+        amount: 4500,
+        source: 'Manual' as const,
+        date: '2026-12-06',
+      },
+      {
+        id: 'tx-2',
+        title: 'Café',
+        category: 'Comida' as const,
+        amount: 4500,
+        source: 'Manual' as const,
+        date: '2026-12-06',
+      },
+    ];
+    expect(findDuplicateTransaction([txs[0]], { amount: 4500, date: '2026-12-06', title: 'Café' })).not.toBeNull();
+    expect(findDuplicateTransaction([txs[0]], { amount: 9000, date: '2026-12-06', title: 'Súper' })).toBeNull();
+    expect(getDuplicateTransactionIds(txs).size).toBe(2);
+  });
+
+  it('ofrece exactamente 3 temas oscuros y 3 temas claros', () => {
+    expect(THEME_OPTIONS.filter((t) => t.mode === 'dark')).toHaveLength(3);
+    expect(THEME_OPTIONS.filter((t) => t.mode === 'light')).toHaveLength(3);
+  });
+
+  it('detecta billeteras en comprobantes compartidos y resuelve billetera por fuente', () => {
+    expect(detectWalletFromText('Comprobante de Cuenta DNI Banco Provincia')).toBe('Cuenta DNI');
+    expect(detectWalletFromText('Transferencia BNA+ Banco Nación')).toBe('BNA+');
+    expect(detectWalletFromText('Pagaste con MODO en Coto')).toBe('MODO');
+    expect(detectWalletFromText('Mercado Pago Comprobante')).toBe('Mercado Pago');
+    expect(resolveTransactionWallet({ source: 'Auto · Cuenta DNI' })).toBe('Cuenta DNI');
+    expect(resolveTransactionWallet({ source: 'Auto · BNA+' })).toBe('BNA+');
+    expect(resolveTransactionWallet({ source: 'Auto · MODO' })).toBe('MODO');
+    expect(resolveTransactionWallet({ source: 'Manual', wallet: 'Tarjeta' })).toBe('Tarjeta');
+  });
+
+  it('maneja casos borde en divisor de reuniones (todos iguales o vacío)', () => {
+    const equal = calculateMeetingSplit([
+      { id: '1', name: 'A', paid: 100 },
+      { id: '2', name: 'B', paid: 100 },
+    ]);
+    expect(equal.total).toBe(200);
+    expect(equal.perPerson).toBe(100);
+    expect(equal.transfers).toHaveLength(0);
+
+    const empty = calculateMeetingSplit([]);
+    expect(empty.total).toBe(0);
+    expect(empty.transfers).toHaveLength(0);
   });
 });

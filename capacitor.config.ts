@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: 'Clarity',
   webDir: 'dist',
   android: {
-    backgroundColor: '#09090B',
+    backgroundColor: '#121824',
   },
 };
 

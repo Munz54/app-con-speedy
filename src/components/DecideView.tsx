@@ -1,52 +1,32 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Check,
-  Clock,
   CreditCard,
-  Hourglass,
-  Moon,
-  Plus,
-  ShieldCheck,
+  Settings,
   ShoppingBag,
   Sparkles,
-  Sun,
   Trash2,
+  Users,
 } from 'lucide-react';
 import type {
   BudgetMap,
   ExpenseCategory,
-  ImpulseItem,
   InstallmentPlan,
-  SavingsGoal,
   Transaction,
 } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
 import {
   formatMoney,
-  formatWorkHours,
   getCurrentYearMonth,
-  getDaysInCurrentMonth,
   parseMoneyInput,
   roundMoney,
 } from '../utils/format';
+import { MeetingSplitView } from './MeetingSplitView';
 
 interface Props {
   transactions: Transaction[];
   budgets: BudgetMap;
-  impulses: ImpulseItem[];
   installmentPlans: InstallmentPlan[];
-  savedByImpulse: number;
-  goals: SavingsGoal[];
-  workHoursEnabled: boolean;
-  workHoursPerWeek: number;
-  resetDay: number;
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
-  onToggleWorkHours: () => void;
-  onChangeWorkHoursPerWeek: (h: number) => void;
-  onAddImpulse: (title: string, amount: number, category: ExpenseCategory) => void;
-  onSkipImpulse: (id: string) => void;
-  onBuyImpulse: (id: string) => void;
+  onOpenSettings: () => void;
   onRegisterSimulated: (
     title: string,
     baseAmount: number,
@@ -54,9 +34,9 @@ interface Props {
     category: ExpenseCategory,
     installments: number
   ) => void;
+  onRegisterMeetingShare: (title: string, amount: number) => void;
   onDeletePlan: (id: string) => void;
   onAdvancePlan: (id: string) => void;
-  onSendSavedToGoal: (goalId: string) => void;
 }
 
 const ALL_SHORT_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -65,28 +45,15 @@ const INSTALLMENT_OPTIONS = [1, 3, 6, 9, 12];
 export const DecideView: React.FC<Props> = ({
   transactions,
   budgets,
-  impulses,
   installmentPlans,
-  savedByImpulse,
-  goals,
-  workHoursEnabled,
-  workHoursPerWeek,
-  resetDay,
-  theme,
-  onToggleTheme,
-  onToggleWorkHours,
-  onChangeWorkHoursPerWeek,
-  onAddImpulse,
-  onSkipImpulse,
-  onBuyImpulse,
+  onOpenSettings,
   onRegisterSimulated,
+  onRegisterMeetingShare,
   onDeletePlan,
   onAdvancePlan,
-  onSendSavedToGoal,
 }) => {
-  const [subTab, setSubTab] = useState<'simulate' | 'radar' | 'pause'>('simulate');
+  const [subTab, setSubTab] = useState<'simulate' | 'radar' | 'split'>('simulate');
 
-  // Simulador (arranca limpio en vacío)
   const [simTitle, setSimTitle] = useState('');
   const [simAmount, setSimAmount] = useState('');
   const [simCategory, setSimCategory] = useState<ExpenseCategory>('Compras');
@@ -103,42 +70,16 @@ export const DecideView: React.FC<Props> = ({
     [curMonthIdx]
   );
 
-  // Formulario rápido 48hs
-  const [newImpTitle, setNewImpTitle] = useState('');
-  const [newImpAmount, setNewImpAmount] = useState('');
-  const [newImpCat, setNewImpCat] = useState<ExpenseCategory>('Compras');
-
   const currentYM = getCurrentYearMonth();
   const monthTxs = useMemo(
     () => transactions.filter((t) => t.date.startsWith(currentYM)),
     [transactions, currentYM]
   );
 
-  const monthlyIncome = useMemo(
-    () =>
-      monthTxs
-        .filter((t) => t.type === 'income')
-        .reduce((s, t) => s + t.amount, 0),
+  const monthlySpent = useMemo(
+    () => roundMoney(monthTxs.reduce((s, t) => s + t.amount, 0)),
     [monthTxs]
   );
-  const monthlyExpense = useMemo(
-    () =>
-      monthTxs
-        .filter((t) => t.type === 'expense')
-        .reduce((s, t) => s + t.amount, 0),
-    [monthTxs]
-  );
-
-  const todayDay = new Date().getDate();
-  const totalDays = getDaysInCurrentMonth();
-  const daysElapsed =
-    todayDay >= resetDay
-      ? todayDay - resetDay + 1
-      : totalDays - resetDay + todayDay + 1;
-  const daysLeft = Math.max(1, totalDays - daysElapsed);
-
-  const currentBalance = monthlyIncome - monthlyExpense;
-  const currentDaily = Math.max(0, Math.floor(currentBalance / daysLeft));
 
   const parsedSimAmount = parseMoneyInput(simAmount);
   const totalWithInterest =
@@ -149,110 +90,115 @@ export const DecideView: React.FC<Props> = ({
     installments > 1 ? roundMoney(totalWithInterest / installments) : parsedSimAmount;
   const interestExtra = roundMoney(Math.max(0, totalWithInterest - parsedSimAmount));
 
-  const nextBalance = currentBalance - monthlyImpact;
-  const nextDaily = Math.max(0, Math.floor(nextBalance / daysLeft));
+  const nextMonthlySpent = roundMoney(monthlySpent + monthlyImpact);
 
-  const currentCatSpent = monthTxs
-    .filter((t) => t.type === 'expense' && t.category === simCategory)
-    .reduce((s, t) => s + t.amount, 0);
+  const totalBudget = roundMoney(EXPENSE_CATEGORIES.reduce((s, c) => s + budgets[c], 0));
+  const currentCatSpent = roundMoney(
+    monthTxs.filter((t) => t.category === simCategory).reduce((s, t) => s + t.amount, 0)
+  );
   const hasCatLimit = budgets[simCategory] > 0;
   const catLimit = hasCatLimit ? budgets[simCategory] : 0;
   const currentCatPct = hasCatLimit ? Math.round((currentCatSpent / catLimit) * 100) : 0;
   const nextCatPct = hasCatLimit ? Math.round(((currentCatSpent + monthlyImpact) / catLimit) * 100) : 0;
 
-  const hoursCost = formatWorkHours(totalWithInterest, monthlyIncome, workHoursPerWeek);
-  const hourlyRate = Math.round((monthlyIncome || 0) / Math.max(1, workHoursPerWeek * 4.33));
-
-  // Proyección consolidada del Radar de Cuotas para los próximos 6 meses
   const radarMonthlyTotals = useMemo(() => {
     return futureMonthsLabels.map((label, monthOffset) => {
-      const total = installmentPlans.reduce((sum, plan) => {
-        const remaining = Math.max(0, plan.installments - plan.paidCount);
-        return monthOffset < remaining ? sum + plan.monthlyAmount : sum;
-      }, 0);
+      const total = roundMoney(
+        installmentPlans.reduce((sum, plan) => {
+          const remaining = Math.max(0, plan.installments - plan.paidCount);
+          return monthOffset < remaining ? sum + plan.monthlyAmount : sum;
+        }, 0)
+      );
       return { label, total };
     });
   }, [installmentPlans, futureMonthsLabels]);
 
   const maxRadarMonth = Math.max(...radarMonthlyTotals.map((m) => m.total), 1);
-  const totalCommittedFuture = installmentPlans.reduce(
-    (s, p) => s + Math.max(0, p.installments - p.paidCount) * p.monthlyAmount,
-    0
+  const totalCommittedFuture = roundMoney(
+    installmentPlans.reduce(
+      (s, p) => s + Math.max(0, p.installments - p.paidCount) * p.monthlyAmount,
+      0
+    )
   );
-
-  function handleSaveTo48h() {
-    if (!parsedSimAmount) return;
-    onAddImpulse(
-      simTitle.trim() || `Compra en ${simCategory}`,
-      totalWithInterest,
-      simCategory
-    );
-    setSubTab('pause');
-  }
-
-  function handleAddQuickImpulse(e: React.FormEvent) {
-    e.preventDefault();
-    const amt = parseMoneyInput(newImpAmount);
-    if (!amt || amt <= 0) return;
-    onAddImpulse(newImpTitle.trim() || 'Compra por pensar', amt, newImpCat);
-    setNewImpTitle('');
-    setNewImpAmount('');
-  }
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <header className="flex items-center justify-between pt-0.5">
         <div>
           <p className="text-xs" style={{ color: 'var(--muted)' }}>
-            Gastos futuros y cuotas
+            Cuotas, interés y reuniones
           </p>
-          <h1 className="text-xl font-bold tracking-tight">Decidir</h1>
+          <h1 className="text-xl font-bold tracking-tight">Calculadoras</h1>
         </div>
         <button
-          onClick={onToggleTheme}
+          onClick={onOpenSettings}
           className="w-9 h-9 rounded-full flex items-center justify-center app-card"
+          aria-label="Ajustes"
+          title="Ajustes y temas"
         >
-          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          <Settings size={16} />
         </button>
       </header>
 
       {/* Selector interno 3 vistas limpias */}
       <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl text-xs font-semibold app-card">
-        {(
-          [
-            ['simulate', Sparkles, 'Simular'],
-            ['radar', CreditCard, `Cuotas (${installmentPlans.length})`],
-            ['pause', Hourglass, `48 hs (${impulses.length})`],
-          ] as const
-        ).map(([key, Icon, label]) => (
-          <button
-            key={key}
-            onClick={() => setSubTab(key)}
-            className="py-2 rounded-xl transition flex items-center justify-center gap-1"
-            style={
-              subTab === key
-                ? {
-                    backgroundColor: 'var(--accent-soft)',
-                    color: 'var(--accent)',
-                    border: '1px solid var(--accent-border)',
-                  }
-                : { color: 'var(--muted)' }
-            }
-          >
-            <Icon size={13} />
-            <span>{label}</span>
-          </button>
-        ))}
+        <button
+          onClick={() => setSubTab('simulate')}
+          className="py-2 px-1 rounded-xl transition flex items-center justify-center gap-1"
+          style={
+            subTab === 'simulate'
+              ? {
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  border: '1px solid var(--accent-border)',
+                }
+              : { color: 'var(--muted)' }
+          }
+        >
+          <Sparkles size={13} />
+          <span>Simular</span>
+        </button>
+        <button
+          onClick={() => setSubTab('radar')}
+          className="py-2 px-1 rounded-xl transition flex items-center justify-center gap-1"
+          style={
+            subTab === 'radar'
+              ? {
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  border: '1px solid var(--accent-border)',
+                }
+              : { color: 'var(--muted)' }
+          }
+        >
+          <CreditCard size={13} />
+          <span>Cuotas ({installmentPlans.length})</span>
+        </button>
+        <button
+          onClick={() => setSubTab('split')}
+          className="py-2 px-1 rounded-xl transition flex items-center justify-center gap-1"
+          style={
+            subTab === 'split'
+              ? {
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  border: '1px solid var(--accent-border)',
+                }
+              : { color: 'var(--muted)' }
+          }
+        >
+          <Users size={13} />
+          <span>Reuniones</span>
+        </button>
       </div>
 
       {/* ================= SUB-VISTA 1: SIMULADOR CON INTERÉS ================= */}
       {subTab === 'simulate' && (
         <div className="space-y-4">
-          <section className="rounded-3xl p-4 space-y-3.5 app-card">
+          <section className="rounded-3xl p-4 space-y-3.5 app-hero">
             <div className="space-y-2">
               <label className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>
-                ¿Qué compra querés simular?
+                ¿Qué gasto querés simular?
               </label>
               <div className="grid grid-cols-5 gap-2">
                 <input
@@ -378,7 +324,7 @@ export const DecideView: React.FC<Props> = ({
                           {formatMoney(totalWithInterest)}
                         </div>
                         {interestExtra > 0 && (
-                          <div className="text-[11px] tabular-nums" style={{ color: 'var(--danger)' }}>
+                          <div className="text-[11px] tabular-nums" style={{ color: 'var(--spend)' }}>
                             +{formatMoney(interestExtra)} extra de interés
                           </div>
                         )}
@@ -398,7 +344,7 @@ export const DecideView: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Categoría (todas visibles sin scroll oculto) */}
+            {/* Categoría */}
             <div className="flex flex-wrap gap-1.5">
               {EXPENSE_CATEGORIES.map((c) => (
                 <button
@@ -427,53 +373,31 @@ export const DecideView: React.FC<Props> = ({
 
           {/* Tarjeta de Impacto en Vivo */}
           {parsedSimAmount > 0 && (
-            <section className="rounded-3xl p-4 space-y-3.5 app-card">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
-                  Así quedaría tu mes
-                </span>
-                {workHoursEnabled && (
-                  <span
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--accent)',
-                      border: '1px solid var(--accent-border)',
-                    }}
-                  >
-                    <Clock size={12} />
-                    {hoursCost} de trabajo
-                  </span>
-                )}
-              </div>
+            <section className="rounded-3xl p-4 space-y-3.5 app-hero">
+              <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
+                Impacto en tu gasto mensual
+              </span>
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div className="rounded-2xl p-3 space-y-1 app-subcard">
-                  <div style={{ color: 'var(--muted)' }}>Margen diario</div>
+                  <div style={{ color: 'var(--muted)' }}>Gastado este mes</div>
                   <div className="text-xs line-through tabular-nums" style={{ color: 'var(--muted)' }}>
-                    {formatMoney(currentDaily)} / día
+                    {formatMoney(monthlySpent)}
                   </div>
-                  <div
-                    className="text-base font-bold tabular-nums"
-                    style={{
-                      color: nextDaily < currentDaily * 0.65 ? 'var(--danger)' : 'var(--accent)',
-                    }}
-                  >
-                    {formatMoney(nextDaily)} / día
+                  <div className="text-base font-bold tabular-nums" style={{ color: 'var(--spend)' }}>
+                    {formatMoney(nextMonthlySpent)}
                   </div>
                 </div>
 
                 <div className="rounded-2xl p-3 space-y-1 app-subcard">
-                  <div style={{ color: 'var(--muted)' }}>Disponible mes</div>
-                  <div className="text-xs line-through tabular-nums" style={{ color: 'var(--muted)' }}>
-                    {formatMoney(currentBalance)}
+                  <div style={{ color: 'var(--muted)' }}>
+                    {totalBudget > 0 ? 'Tope mensual' : 'Impacto mensual'}
                   </div>
-                  <div
-                    className="text-base font-bold tabular-nums"
-                    style={{ color: nextBalance < 0 ? 'var(--danger)' : 'var(--text)' }}
-                  >
-                    {nextBalance < 0 ? '-' : ''}
-                    {formatMoney(nextBalance)}
+                  <div className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}>
+                    {totalBudget > 0 ? `Tope: ${formatMoney(totalBudget)}` : `${installments === 1 ? 'Pago único' : `${installments} cuotas`}`}
+                  </div>
+                  <div className="text-base font-bold tabular-nums" style={{ color: 'var(--accent)' }}>
+                    +{formatMoney(monthlyImpact)}
                   </div>
                 </div>
               </div>
@@ -564,37 +488,22 @@ export const DecideView: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Acciones */}
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <button
-                  onClick={handleSaveTo48h}
-                  className="py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                  style={{
-                    backgroundColor: 'var(--accent-soft)',
-                    color: 'var(--accent)',
-                    border: '1px solid var(--accent-border)',
-                  }}
-                >
-                  <Hourglass size={14} />
-                  Pensarlo 48 hs
-                </button>
-                <button
-                  onClick={() =>
-                    onRegisterSimulated(
-                      simTitle.trim() || `Compra ${simCategory}`,
-                      parsedSimAmount,
-                      interestPct,
-                      simCategory,
-                      installments
-                    )
-                  }
-                  className="py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                  style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
-                >
-                  <ShoppingBag size={14} />
-                  Registrar hoy
-                </button>
-              </div>
+              <button
+                onClick={() =>
+                  onRegisterSimulated(
+                    simTitle.trim() || `Compra ${simCategory}`,
+                    parsedSimAmount,
+                    interestPct,
+                    simCategory,
+                    installments
+                  )
+                }
+                className="w-full py-3 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2"
+                style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+              >
+                <ShoppingBag size={15} />
+                Registrar este gasto hoy
+              </button>
             </section>
           )}
         </div>
@@ -603,7 +512,7 @@ export const DecideView: React.FC<Props> = ({
       {/* ================= SUB-VISTA 2: RADAR DE CUOTAS ================= */}
       {subTab === 'radar' && (
         <div className="space-y-4">
-          <section className="rounded-3xl p-4 space-y-3.5 app-card">
+          <section className="rounded-3xl p-4 space-y-3.5 app-hero">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-xs" style={{ color: 'var(--muted)' }}>
@@ -625,7 +534,6 @@ export const DecideView: React.FC<Props> = ({
               </span>
             </div>
 
-            {/* Barras de compromisos mensuales */}
             <div className="flex items-end justify-between gap-2 h-32 pt-3 px-1">
               {radarMonthlyTotals.map((m) => {
                 const hPct =
@@ -733,216 +641,10 @@ export const DecideView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ================= SUB-VISTA 3: LO PIENSO 48 HS ================= */}
-      {subTab === 'pause' && (
-        <div className="space-y-4">
-          <section className="rounded-3xl p-4 space-y-3 app-card">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
-                >
-                  <ShieldCheck size={20} />
-                </div>
-                <div>
-                  <div className="text-xs" style={{ color: 'var(--muted)' }}>
-                    Plata salvada de impulsos
-                  </div>
-                  <div className="text-xl font-bold tabular-nums" style={{ color: 'var(--success)' }}>
-                    {formatMoney(savedByImpulse)}
-                  </div>
-                </div>
-              </div>
-
-              {savedByImpulse > 0 && goals[0] && (
-                <button
-                  onClick={() => onSendSavedToGoal(goals[0].id)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
-                  style={{
-                    backgroundColor: 'var(--accent-soft)',
-                    color: 'var(--accent)',
-                    border: '1px solid var(--accent-border)',
-                  }}
-                >
-                  Pasar a meta →
-                </button>
-              )}
-            </div>
-          </section>
-
-          <form onSubmit={handleAddQuickImpulse} className="rounded-2xl p-3.5 space-y-2.5 app-card">
-            <div className="text-xs font-semibold">Poner una compra en pausa (48 hs)</div>
-            <div className="grid grid-cols-5 gap-2">
-              <input
-                type="text"
-                value={newImpTitle}
-                onChange={(e) => setNewImpTitle(e.target.value)}
-                placeholder="Qué querés comprar..."
-                className="col-span-3 px-3 py-2 rounded-xl border text-xs outline-none"
-                style={{
-                  backgroundColor: 'var(--surface-alt)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text)',
-                }}
-              />
-              <input
-                type="text"
-                inputMode="decimal"
-                value={newImpAmount}
-                onChange={(e) => setNewImpAmount(e.target.value)}
-                placeholder="$ Monto"
-                className="col-span-2 px-3 py-2 rounded-xl border text-xs font-bold outline-none tabular-nums"
-                style={{
-                  backgroundColor: 'var(--surface-alt)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text)',
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <select
-                value={newImpCat}
-                onChange={(e) => setNewImpCat(e.target.value as ExpenseCategory)}
-                className="px-3 py-2 rounded-xl border text-xs outline-none"
-                style={{
-                  backgroundColor: 'var(--surface-alt)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text)',
-                }}
-              >
-                {EXPENSE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {CATEGORY_META[c].emoji} {c}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1"
-                style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
-              >
-                <Plus size={14} />
-                Pausar 48 hs
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-2.5">
-            {impulses.length === 0 ? (
-              <div className="rounded-2xl p-6 text-center space-y-1 app-card">
-                <div className="text-xl">🧘</div>
-                <div className="text-xs font-semibold">Nada en pausa por ahora</div>
-                <p className="text-xs" style={{ color: 'var(--muted)' }}>
-                  Cuando te tiente comprar algo, anotalo acá 48 hs antes de decidir.
-                </p>
-              </div>
-            ) : (
-              impulses.map((item) => {
-                const elapsedH = Math.floor((Date.now() - item.createdAt) / (1000 * 60 * 60));
-                const remainingH = Math.max(0, item.hoursWait - elapsedH);
-                const ready = remainingH === 0;
-                return (
-                  <div key={item.id} className="rounded-2xl p-4 space-y-3 app-card">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-sm font-bold">
-                          {CATEGORY_META[item.category].emoji} {item.title}
-                        </div>
-                        <div className="text-xs mt-0.5 flex items-center gap-2" style={{ color: 'var(--muted)' }}>
-                          <span>{ready ? '✓ Ya pasaron 48 hs' : `⏳ Faltan ${remainingH} hs`}</span>
-                          {workHoursEnabled && (
-                            <span>
-                              · {formatWorkHours(item.amount, monthlyIncome, workHoursPerWeek)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <span className="text-sm font-bold tabular-nums">
-                        {formatMoney(item.amount)}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => onSkipImpulse(item.id)}
-                        className="py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
-                        style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
-                      >
-                        <Check size={14} />
-                        No lo compré
-                      </button>
-                      <button
-                        onClick={() => onBuyImpulse(item.id)}
-                        className="py-2 rounded-xl text-xs font-semibold app-subcard"
-                        style={{ color: 'var(--text)' }}
-                      >
-                        Sí, lo compré
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+      {/* ================= SUB-VISTA 3: CALCULADORA DE REUNIONES ================= */}
+      {subTab === 'split' && (
+        <MeetingSplitView onRegisterMyShare={onRegisterMeetingShare} />
       )}
-
-      {/* ================= CONFIGURACIÓN: HORAS DE TU VIDA ================= */}
-      <section className="rounded-2xl p-4 space-y-3 app-card">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: 'var(--accent-soft)',
-                color: 'var(--accent)',
-                border: '1px solid var(--accent-border)',
-              }}
-            >
-              <Clock size={16} />
-            </div>
-            <div className="text-xs">
-              <div className="font-semibold">Ver costo en "Horas de trabajo"</div>
-              <div style={{ color: 'var(--muted)' }}>
-                Valor estimado: {formatMoney(hourlyRate)} / hora
-              </div>
-            </div>
-          </div>
-          <button
-            onClick={onToggleWorkHours}
-            className="w-11 h-6 rounded-full p-0.5 transition shrink-0"
-            style={{ backgroundColor: workHoursEnabled ? 'var(--accent)' : 'var(--border)' }}
-          >
-            <div
-              className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                workHoursEnabled ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-
-        {workHoursEnabled && (
-          <div className="flex items-center gap-3 px-3 py-2 rounded-xl text-xs app-subcard">
-            <span style={{ color: 'var(--muted)' }}>Horas/semana:</span>
-            <input
-              type="range"
-              min={15}
-              max={60}
-              step={5}
-              value={workHoursPerWeek}
-              onChange={(e) => onChangeWorkHoursPerWeek(Number(e.target.value))}
-              className="flex-1 accent-[#14B8A6]"
-            />
-            <span
-              className="font-bold tabular-nums w-10 text-right"
-              style={{ color: 'var(--accent)' }}
-            >
-              {workHoursPerWeek} hs
-            </span>
-          </div>
-        )}
-      </section>
     </div>
   );
 };

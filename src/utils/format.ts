@@ -142,8 +142,8 @@ export function exportTransactionsCSV(transactions: Transaction[]): void {
     t.date,
     `"${t.title.replace(/"/g, '""')}"`,
     t.category,
-    t.type === 'income' ? 'Ingreso' : 'Gasto',
-    t.type === 'income' ? roundMoney(t.amount) : -roundMoney(t.amount),
+    t.expenseKind === 'fixed' ? 'Fijo' : 'Variable',
+    roundMoney(t.amount),
     t.source,
   ]);
   const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');

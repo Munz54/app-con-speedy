@@ -1,12 +1,12 @@
 {
   "name": "Clarity — Control de Gastos",
   "short_name": "Clarity",
-  "description": "Control inteligente de gastos mensuales, ingresos, cuotas, presupuestos y decisiones.",
+  "description": "Control de gastos mensuales, billeteras, cuotas y reuniones para Android.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#09090B",
-  "theme_color": "#09090B",
+  "background_color": "#121824",
+  "theme_color": "#121824",
   "orientation": "portrait",
   "icons": [
     {
