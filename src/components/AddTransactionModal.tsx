@@ -10,7 +10,7 @@ import type {
   TransactionType,
 } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatMoney, getTodayIso } from '../utils/format';
+import { formatMoney, getTodayIso, parseMoneyInput, roundMoney } from '../utils/format';
 import { extractReceiptFromFile } from '../utils/receiptOcr';
 
 interface Props {
@@ -48,11 +48,11 @@ export const AddTransactionModal: React.FC<Props> = ({
     previewUrl?: string;
   } | null>(null);
 
-  const baseAmount = Math.max(0, parseInt(amount, 10) || 0);
+  const baseAmount = parseMoneyInput(amount);
   const totalWithInterest =
-    installments > 1 ? Math.round(baseAmount * (1 + Math.max(0, interestPct) / 100)) : baseAmount;
-  const perInstallment = installments > 1 ? Math.round(totalWithInterest / installments) : baseAmount;
-  const interestExtra = Math.max(0, totalWithInterest - baseAmount);
+    installments > 1 ? roundMoney(baseAmount * (1 + Math.max(0, interestPct) / 100)) : baseAmount;
+  const perInstallment = installments > 1 ? roundMoney(totalWithInterest / installments) : baseAmount;
+  const interestExtra = roundMoney(Math.max(0, totalWithInterest - baseAmount));
 
   function handleTypeChange(next: TransactionType) {
     setType(next);
@@ -88,7 +88,7 @@ export const AddTransactionModal: React.FC<Props> = ({
         const detectedDate = parsed.date || getTodayIso();
 
         setType(detectedType);
-        setAmount(String(parsed.amount));
+        setAmount(String(parsed.amount).replace('.', ','));
         setTitle(detectedTitle);
         setCategory(detectedCat);
         setDate(detectedDate);
@@ -309,12 +309,12 @@ export const AddTransactionModal: React.FC<Props> = ({
             Monto {installments > 1 ? 'contado / precio lista' : ''}
           </label>
           <input
-            type="number"
+            type="text"
+            inputMode="decimal"
             required
-            min={1}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="$ 0"
+            placeholder="$ 0,00"
             className="w-full px-4 py-3 rounded-2xl border text-2xl font-bold outline-none tabular-nums"
             style={{
               backgroundColor: 'var(--surface-alt)',

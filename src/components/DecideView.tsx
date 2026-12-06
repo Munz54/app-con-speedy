@@ -21,7 +21,14 @@ import type {
   Transaction,
 } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatMoney, formatWorkHours, getCurrentYearMonth, getDaysInCurrentMonth } from '../utils/format';
+import {
+  formatMoney,
+  formatWorkHours,
+  getCurrentYearMonth,
+  getDaysInCurrentMonth,
+  parseMoneyInput,
+  roundMoney,
+} from '../utils/format';
 
 interface Props {
   transactions: Transaction[];
@@ -133,14 +140,14 @@ export const DecideView: React.FC<Props> = ({
   const currentBalance = monthlyIncome - monthlyExpense;
   const currentDaily = Math.max(0, Math.floor(currentBalance / daysLeft));
 
-  const parsedSimAmount = Math.max(0, parseInt(simAmount, 10) || 0);
+  const parsedSimAmount = parseMoneyInput(simAmount);
   const totalWithInterest =
     installments > 1
-      ? Math.round(parsedSimAmount * (1 + Math.max(0, interestPct) / 100))
+      ? roundMoney(parsedSimAmount * (1 + Math.max(0, interestPct) / 100))
       : parsedSimAmount;
   const monthlyImpact =
-    installments > 1 ? Math.round(totalWithInterest / installments) : parsedSimAmount;
-  const interestExtra = Math.max(0, totalWithInterest - parsedSimAmount);
+    installments > 1 ? roundMoney(totalWithInterest / installments) : parsedSimAmount;
+  const interestExtra = roundMoney(Math.max(0, totalWithInterest - parsedSimAmount));
 
   const nextBalance = currentBalance - monthlyImpact;
   const nextDaily = Math.max(0, Math.floor(nextBalance / daysLeft));
@@ -185,7 +192,7 @@ export const DecideView: React.FC<Props> = ({
 
   function handleAddQuickImpulse(e: React.FormEvent) {
     e.preventDefault();
-    const amt = parseInt(newImpAmount, 10);
+    const amt = parseMoneyInput(newImpAmount);
     if (!amt || amt <= 0) return;
     onAddImpulse(newImpTitle.trim() || 'Compra por pensar', amt, newImpCat);
     setNewImpTitle('');
@@ -261,10 +268,11 @@ export const DecideView: React.FC<Props> = ({
                   }}
                 />
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   value={simAmount}
                   onChange={(e) => setSimAmount(e.target.value)}
-                  placeholder="Monto"
+                  placeholder="$ Monto"
                   className="col-span-2 px-3 py-2.5 rounded-xl border text-sm font-bold outline-none tabular-nums"
                   style={{
                     backgroundColor: 'var(--surface-alt)',
@@ -779,7 +787,8 @@ export const DecideView: React.FC<Props> = ({
                 }}
               />
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={newImpAmount}
                 onChange={(e) => setNewImpAmount(e.target.value)}
                 placeholder="$ Monto"

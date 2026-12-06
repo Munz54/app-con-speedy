@@ -2,7 +2,13 @@ import React, { useState } from 'react';
 import { Bell, Calendar, CheckCircle2, Minus, Moon, Plus, Sun, Trash2 } from 'lucide-react';
 import type { BudgetMap, ExpenseCategory, RecurringBill, Transaction } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatMoney, getCurrentYearMonth, getDaysInCurrentMonth } from '../utils/format';
+import {
+  formatMoney,
+  getCurrentYearMonth,
+  getDaysInCurrentMonth,
+  parseMoneyInput,
+  roundMoney,
+} from '../utils/format';
 
 interface Props {
   transactions: Transaction[];
@@ -57,9 +63,9 @@ export const BudgetsView: React.FC<Props> = ({
       : totalDays - resetDay + todayDay + 1;
   const monthMarkerPct = Math.min(98, Math.max(3, Math.round((daysElapsed / totalDays) * 100)));
 
-  const totalBudget = EXPENSE_CATEGORIES.reduce((s, c) => s + budgets[c], 0);
-  const totalSpent = monthExpenses.reduce((s, t) => s + t.amount, 0);
-  const totalRemaining = totalBudget - totalSpent;
+  const totalBudget = roundMoney(EXPENSE_CATEGORIES.reduce((s, c) => s + budgets[c], 0));
+  const totalSpent = roundMoney(monthExpenses.reduce((s, t) => s + t.amount, 0));
+  const totalRemaining = roundMoney(totalBudget - totalSpent);
   const totalPct = totalBudget > 0 ? Math.min(100, Math.round((totalSpent / totalBudget) * 100)) : 0;
 
   return (
@@ -340,7 +346,7 @@ export const BudgetsView: React.FC<Props> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const amt = parseInt(billAmount, 10);
+              const amt = parseMoneyInput(billAmount);
               const d = Math.min(31, Math.max(1, parseInt(billDay, 10) || 1));
               if (!billTitle.trim() || !amt || amt <= 0) return;
               onCreateBill(billTitle.trim(), amt, d, billCat);
@@ -361,9 +367,9 @@ export const BudgetsView: React.FC<Props> = ({
                 style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)', color: 'var(--text)' }}
               />
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 required
-                min={1}
                 value={billAmount}
                 onChange={(e) => setBillAmount(e.target.value)}
                 placeholder="$ Monto"

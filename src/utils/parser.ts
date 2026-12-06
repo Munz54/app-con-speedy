@@ -92,7 +92,13 @@ export function guessCategory(text: string, type: TransactionType): CategoryKey 
 }
 
 export function parseFlexibleAmount(raw: string): number {
-  let s = raw.trim().replace(/\s+/g, '');
+  let trimmed = raw.trim();
+  if (!trimmed) return 0;
+
+  // Centavos en superíndice leídos con espacio por OCR (ej. "$ 6 70" -> "6,70", "$ 1.250 50" -> "1.250,50")
+  trimmed = trimmed.replace(/^(\d{1,3}(?:\.\d{3})*|\d+)\s+(\d{2})$/, '$1,$2');
+
+  let s = trimmed.replace(/\s+/g, '');
   if (!s) return 0;
 
   const lastDot = s.lastIndexOf('.');
@@ -122,7 +128,8 @@ export function parseFlexibleAmount(raw: string): number {
     }
   }
 
-  const val = Math.round(parseFloat(s));
+  const parsed = parseFloat(s);
+  const val = Math.round(parsed * 100) / 100;
   // Descarta montos inválidos o números gigantes tipo CBU/CVU (> 500 millones)
   if (!Number.isFinite(val) || val <= 0 || val > 500_000_000) return 0;
   return val;
@@ -183,11 +190,10 @@ export function extractBestAmount(rawText: string): number {
 
   // 1) Líneas con palabras clave de TOTAL / IMPORTE / PAGASTE / TRANSFERISTE
   const totalKeywordRegex =
-    /(?:importe\s+total|total\s+a\s+pagar|total|pagaste|transferiste|enviaste|monto\s+total|monto|importe)[^$\d]{0,18}(?:\$|ARS|USD|U\$S)?\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i;
+    /(?:importe\s+total|total\s+a\s+pagar|total|pagaste|transferiste|enviaste|monto\s+total|monto|importe)[^$\d]{0,18}(?:\$|ARS|USD|U\$S)?\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2}|\s+\d{2})?|\d+(?:[.,]\d{1,2}|\s+\d{2})?)/i;
 
   const totalCandidates: number[] = [];
   for (const line of lines) {
-    // Ignorar líneas de subtotal o comisión $0
     if (/subtotal|comisi[oó]n|costo\s+financiero|inter[eé]s/i.test(line) && !/total\s+a\s+pagar|importe\s+total/i.test(line)) {
       continue;
     }
@@ -201,8 +207,8 @@ export function extractBestAmount(rawText: string): number {
     return Math.max(...totalCandidates);
   }
 
-  // 2) Cualquier monto con símbolo explícito ($ o ARS) en todo el texto
-  const currencyRegex = /(?:\$|ARS\s*)\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
+  // 2) Cualquier monto con símbolo explícito ($ o ARS) en todo el texto (incluye superíndice "$ 6 70")
+  const currencyRegex = /(?:\$|ARS\s*)\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2}|\s+\d{2})?|\d+(?:[.,]\d{1,2}|\s+\d{2})?)/gi;
   const currencyAmounts: number[] = [];
   let match: RegExpExecArray | null;
   while ((match = currencyRegex.exec(cleaned)) !== null) {
@@ -213,15 +219,15 @@ export function extractBestAmount(rawText: string): number {
     return Math.max(...currencyAmounts);
   }
 
-  // 3) Montos con separador de miles (ej. 14.200 o 14.200,50) cuando el OCR omitió el signo $
-  const thousandsRegex = /\b(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?)\b/g;
-  const thousandAmounts: number[] = [];
-  while ((match = thousandsRegex.exec(cleaned)) !== null) {
+  // 3) Montos con separador de miles o decimales con coma (ej. 14.200 o 6,70) cuando el OCR omitió el signo $
+  const formattedNumRegex = /\b(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,6},\d{1,2})\b/g;
+  const formattedAmounts: number[] = [];
+  while ((match = formattedNumRegex.exec(cleaned)) !== null) {
     const val = parseFlexibleAmount(match[1]);
-    if (val >= 100) thousandAmounts.push(val);
+    if (val > 0) formattedAmounts.push(val);
   }
-  if (thousandAmounts.length > 0) {
-    return Math.max(...thousandAmounts);
+  if (formattedAmounts.length > 0) {
+    return Math.max(...formattedAmounts);
   }
 
   // 4) Número simple de 3 a 7 dígitos (ej. notificación corta "Gasté 8500 en café"), evitando años 2020-2035

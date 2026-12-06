@@ -18,7 +18,15 @@ import {
 } from 'lucide-react';
 import type { ExpenseCategory, Transaction } from '../types';
 import { CATEGORY_META, EXPENSE_CATEGORIES } from '../data/initialData';
-import { formatCompact, formatDateShort, formatMoney, getCurrentYearMonth, toIsoDate } from '../utils/format';
+import {
+  formatCompact,
+  formatDateShort,
+  formatMoney,
+  getCurrentYearMonth,
+  getDaysInCurrentMonth,
+  roundMoney,
+  toIsoDate,
+} from '../utils/format';
 
 interface Props {
   transactions: Transaction[];
@@ -96,23 +104,26 @@ export const StatsView: React.FC<Props> = ({
     return expensesOnly.filter((t) => t.date >= toIsoDate(yearStart));
   }, [expensesOnly, range, currentYM]);
 
-  // Series temporales reales
-  const series = useMemo(() => {
+  // Series temporales reales (Barras por semana en vista mensual; Línea con los 30/31 días del mes)
+  const { barSeries, lineSeries } = useMemo(() => {
     const filterCat = (list: Transaction[]) =>
       selectedCat === 'Todos' ? list : list.filter((t) => t.category === selectedCat);
     const list = filterCat(expensesOnly);
     const now = new Date();
 
     if (range === 'week') {
-      return Array.from({ length: 7 }).map((_, idx) => {
+      const weekPts = Array.from({ length: 7 }).map((_, idx) => {
         const d = new Date(now);
         d.setDate(now.getDate() - (6 - idx));
         const iso = toIsoDate(d);
+        const lbl = idx === 6 ? 'Hoy' : WEEKDAY_NAMES[d.getDay()].slice(0, 3);
         return {
-          label: idx === 6 ? 'Hoy' : WEEKDAY_NAMES[d.getDay()].slice(0, 3),
-          value: list.filter((t) => t.date === iso).reduce((s, t) => s + t.amount, 0),
+          label: lbl,
+          fullLabel: `${lbl} (${formatDateShort(iso)})`,
+          value: roundMoney(list.filter((t) => t.date === iso).reduce((s, t) => s + t.amount, 0)),
         };
       });
+      return { barSeries: weekPts, lineSeries: weekPts };
     }
 
     if (range === 'month') {
@@ -122,28 +133,50 @@ export const StatsView: React.FC<Props> = ({
         { label: 'Sem 3', start: 15, end: 21 },
         { label: 'Sem 4', start: 22, end: 31 },
       ];
-      return weeks.map((w) => {
+      const weeklyPts = weeks.map((w) => {
         const sIso = `${currentYM}-${String(w.start).padStart(2, '0')}`;
         const eIso = `${currentYM}-${String(w.end).padStart(2, '0')}`;
         return {
           label: w.label,
-          value: list
-            .filter((t) => t.date >= sIso && t.date <= eIso)
-            .reduce((s, t) => s + t.amount, 0),
+          fullLabel: w.label,
+          value: roundMoney(
+            list
+              .filter((t) => t.date >= sIso && t.date <= eIso)
+              .reduce((s, t) => s + t.amount, 0)
+          ),
         };
       });
+
+      // Gráfico de línea mensual: día por día (los 30/31 días del mes)
+      const daysCount = getDaysInCurrentMonth();
+      const dailyPts = Array.from({ length: daysCount }).map((_, idx) => {
+        const dayNum = idx + 1;
+        const iso = `${currentYM}-${String(dayNum).padStart(2, '0')}`;
+        return {
+          label: String(dayNum),
+          fullLabel: formatDateShort(iso),
+          value: roundMoney(list.filter((t) => t.date === iso).reduce((s, t) => s + t.amount, 0)),
+        };
+      });
+
+      return { barSeries: weeklyPts, lineSeries: dailyPts };
     }
 
     const shortM = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    return Array.from({ length: 6 }).map((_, idx) => {
+    const yearPts = Array.from({ length: 6 }).map((_, idx) => {
       const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const lbl = shortM[d.getMonth()];
       return {
-        label: shortM[d.getMonth()],
-        value: list.filter((t) => t.date.startsWith(ym)).reduce((s, t) => s + t.amount, 0),
+        label: lbl,
+        fullLabel: `${lbl} ${d.getFullYear()}`,
+        value: roundMoney(list.filter((t) => t.date.startsWith(ym)).reduce((s, t) => s + t.amount, 0)),
       };
     });
+    return { barSeries: yearPts, lineSeries: yearPts };
   }, [expensesOnly, range, selectedCat, currentYM]);
+
+  const series = chartType === 'line' ? lineSeries : barSeries;
 
   // Ranking por categoría (para Barras y Dona)
   const categoryRanking = useMemo(() => {
@@ -239,6 +272,11 @@ export const StatsView: React.FC<Props> = ({
   const donutTotal = rawDonutTotal || 1;
   const lineColor = selectedCat === 'Todos' ? 'var(--accent)' : CATEGORY_META[selectedCat].color;
 
+  const defaultLineIdx =
+    chartType === 'line' && range === 'month'
+      ? Math.min(series.length - 1, Math.max(0, new Date().getDate() - 1))
+      : series.length - 1;
+
   const safeIdx =
     chartType === 'donut'
       ? activeIndex !== null && activeIndex < categoryRanking.length
@@ -246,7 +284,7 @@ export const StatsView: React.FC<Props> = ({
         : 0
       : activeIndex !== null && activeIndex < series.length
       ? activeIndex
-      : series.length - 1;
+      : defaultLineIdx;
 
   const rangeLabel =
     range === 'month' ? 'Este mes' : range === 'week' ? 'Últimos 7 días' : 'Último año';
@@ -335,7 +373,7 @@ export const StatsView: React.FC<Props> = ({
                 <ZoomOut size={14} />
               </button>
               <button
-                onClick={() => setZoomLevel((z) => Math.min(2.5, Number((z + 0.5).toFixed(1))))}
+                onClick={() => setZoomLevel((z) => Math.min(3.0, Number((z + 0.5).toFixed(1))))}
                 className="p-1.5 rounded-lg app-subcard"
                 title="Acercar"
               >
@@ -389,31 +427,44 @@ export const StatsView: React.FC<Props> = ({
               />
               {pts.map((p, i) => {
                 const isSel = i === safeIdx;
+                const isDense = pts.length > 12;
+                const dayNum = i + 1;
+                const showTickLabel =
+                  !isDense ||
+                  isSel ||
+                  (zoomLevel >= 2.5
+                    ? true
+                    : zoomLevel >= 1.5
+                    ? dayNum % 2 === 1 || i === pts.length - 1
+                    : dayNum === 1 || dayNum % 5 === 0 || i === pts.length - 1);
+                const dotRadius = isSel ? 5.5 : isDense ? (p.value > 0 ? 3.2 : 2) : 4;
                 return (
                   <g
                     key={p.label}
                     onClick={() => setActiveIndex(i)}
                     style={{ cursor: 'pointer' }}
                   >
-                    <circle cx={p.x} cy={p.y} r={14} fill="transparent" />
+                    <circle cx={p.x} cy={p.y} r={isDense ? 8 : 14} fill="transparent" />
                     <circle
                       cx={p.x}
                       cy={p.y}
-                      r={isSel ? 6 : 4}
-                      fill={isSel ? 'var(--accent)' : '#E07A5F'}
+                      r={dotRadius}
+                      fill={isSel ? 'var(--accent)' : p.value > 0 ? '#E07A5F' : 'var(--border)'}
                       stroke="var(--surface)"
-                      strokeWidth={2}
+                      strokeWidth={isDense && !isSel ? 1.2 : 2}
                     />
-                    <text
-                      x={p.x}
-                      y={H - 7}
-                      textAnchor="middle"
-                      fill={isSel ? 'var(--text)' : 'var(--muted)'}
-                      fontSize={10}
-                      fontWeight={isSel ? 700 : 500}
-                    >
-                      {p.label}
-                    </text>
+                    {showTickLabel && (
+                      <text
+                        x={p.x}
+                        y={H - 7}
+                        textAnchor="middle"
+                        fill={isSel ? 'var(--text)' : 'var(--muted)'}
+                        fontSize={isDense ? 9 : 10}
+                        fontWeight={isSel ? 700 : 500}
+                      >
+                        {p.label}
+                      </text>
+                    )}
                   </g>
                 );
               })}
@@ -713,8 +764,10 @@ export const StatsView: React.FC<Props> = ({
         {chartType !== 'donut' && series[safeIdx] && (
           <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs app-subcard">
             <span style={{ color: 'var(--muted)' }}>
-              <strong style={{ color: 'var(--text)' }}>{series[safeIdx].label}</strong> ·{' '}
-              {selectedCat}
+              <strong style={{ color: 'var(--text)' }}>
+                {series[safeIdx].fullLabel || series[safeIdx].label}
+              </strong>{' '}
+              · {selectedCat}
             </span>
             <span className="font-bold text-sm tabular-nums">
               {formatMoney(series[safeIdx].value)}
@@ -913,7 +966,9 @@ export const StatsView: React.FC<Props> = ({
 
             {chartType !== 'donut' && series[safeIdx] && (
               <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs app-subcard">
-                <span style={{ color: 'var(--muted)' }}>{series[safeIdx].label}</span>
+                <span style={{ color: 'var(--muted)' }}>
+                  {series[safeIdx].fullLabel || series[safeIdx].label}
+                </span>
                 <span className="font-bold text-base tabular-nums">
                   {formatMoney(series[safeIdx].value)}
                 </span>

@@ -82,8 +82,11 @@ export const MovementsView: React.FC<Props> = ({
           t.title.toLowerCase().includes(q) ||
           t.category.toLowerCase().includes(q) ||
           t.source.toLowerCase().includes(q);
+        const amountComma = String(t.amount).replace('.', ',');
         const matchAmount =
-          (qDigits.length > 0 && String(t.amount).includes(qDigits)) ||
+          (qDigits.length > 0 && String(t.amount).replace('.', '').includes(qDigits)) ||
+          amountComma.includes(q) ||
+          String(t.amount).includes(q) ||
           formatMoney(t.amount).toLowerCase().includes(q);
         if (!matchText && !matchAmount) return false;
       }

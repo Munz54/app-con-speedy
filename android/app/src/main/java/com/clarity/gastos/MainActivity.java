@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -27,6 +28,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
@@ -34,6 +36,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
@@ -225,11 +228,92 @@ public class MainActivity extends BridgeActivity {
             TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
             recognizer
                 .process(image)
-                .addOnSuccessListener((visionText) -> cb.onDone(visionText != null ? visionText.getText() : ""))
+                .addOnSuccessListener((visionText) -> cb.onDone(visionText != null ? formatVisionTextWithSuperscripts(visionText) : ""))
                 .addOnFailureListener((e) -> cb.onDone(""));
         } catch (Exception e) {
             cb.onDone("");
         }
+    }
+
+    /**
+     * Detecta centavos en superíndice típicos de Mercado Pago / Ualá / Brubank (ej. "$ 6" + "70" chiquito arriba sin coma)
+     * usando las cajas (bounding boxes) de símbolos y palabras de ML Kit, insertando una coma (",") para no leer "670".
+     */
+    private String formatVisionTextWithSuperscripts(Text visionText) {
+        try {
+            StringBuilder out = new StringBuilder();
+            for (Text.TextBlock block : visionText.getTextBlocks()) {
+                for (Text.Line line : block.getLines()) {
+                    List<Text.Element> elements = line.getElements();
+                    for (int i = 0; i < elements.size(); i++) {
+                        Text.Element el = elements.get(i);
+                        String word = normalizeElementSuperscript(el);
+
+                        if (i > 0) {
+                            Text.Element prev = elements.get(i - 1);
+                            String prevText = prev.getText();
+                            Rect prevBox = prev.getBoundingBox();
+                            Rect curBox = el.getBoundingBox();
+
+                            boolean prevEndsWithDigit = prevText != null && prevText.matches(".*\\d$");
+                            boolean curIsTwoDigits = word.matches("^\\d{2}$");
+
+                            if (prevEndsWithDigit && curIsTwoDigits && prevBox != null && curBox != null && prevBox.height() > 0) {
+                                boolean smaller = curBox.height() < prevBox.height() * 0.82f;
+                                boolean raised = (prevBox.bottom - curBox.bottom) > prevBox.height() * 0.12f;
+                                if (smaller || raised) {
+                                    out.append(",").append(word);
+                                    continue;
+                                }
+                            }
+                            out.append(" ");
+                        }
+                        out.append(word);
+                    }
+                    out.append("\n");
+                }
+            }
+            String built = out.toString().trim();
+            return built.isEmpty() ? visionText.getText() : built;
+        } catch (Exception e) {
+            return visionText.getText();
+        }
+    }
+
+    private String normalizeElementSuperscript(Text.Element el) {
+        String raw = el.getText();
+        if (raw == null || raw.contains(",") || raw.length() < 3) return raw != null ? raw : "";
+        try {
+            List<Text.Symbol> syms = el.getSymbols();
+            if (syms == null || syms.size() < 3) return raw;
+            int n = syms.size();
+            Text.Symbol sLast1 = syms.get(n - 2);
+            Text.Symbol sLast2 = syms.get(n - 1);
+            Text.Symbol sPrev = syms.get(n - 3);
+
+            if (
+                !Character.isDigit(sPrev.getText().charAt(0)) ||
+                !Character.isDigit(sLast1.getText().charAt(0)) ||
+                !Character.isDigit(sLast2.getText().charAt(0))
+            ) {
+                return raw;
+            }
+
+            Rect prevBox = sPrev.getBoundingBox();
+            Rect centBox = sLast1.getBoundingBox();
+            if (prevBox != null && centBox != null && prevBox.height() > 0) {
+                boolean smaller = centBox.height() < prevBox.height() * 0.78f;
+                boolean raised = (prevBox.bottom - centBox.bottom) > prevBox.height() * 0.14f;
+                if (smaller && raised) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int k = 0; k < n - 2; k++) sb.append(syms.get(k).getText());
+                    sb.append(",");
+                    sb.append(sLast1.getText()).append(sLast2.getText());
+                    return sb.toString();
+                }
+            }
+        } catch (Exception ignored) {}
+        return raw;
     }
 
     private byte[] readUriBytes(Uri uri) {

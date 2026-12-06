@@ -13,6 +13,7 @@ import {
   formatDateShort,
   formatMoney,
   formatWorkHours,
+  parseMoneyInput,
 } from '../utils/format';
 import {
   EXPENSE_CATEGORIES,
@@ -38,10 +39,15 @@ describe('Estado inicial limpio en $0', () => {
 });
 
 describe('parseFlexibleAmount — formatos numéricos argentinos e internacionales', () => {
-  it('parsea miles con punto y decimales con coma', () => {
+  it('parsea miles con punto y decimales con coma (incluyendo centavos como 6,7 y superíndice "$ 6 70")', () => {
     expect(parseFlexibleAmount('18.500')).toBe(18500);
     expect(parseFlexibleAmount('18.500,00')).toBe(18500);
-    expect(parseFlexibleAmount('14.250,60')).toBe(14251);
+    expect(parseFlexibleAmount('14.250,60')).toBe(14250.6);
+    expect(parseFlexibleAmount('6,7')).toBe(6.7);
+    expect(parseFlexibleAmount('6,70')).toBe(6.7);
+    expect(parseFlexibleAmount('6.7')).toBe(6.7);
+    expect(parseFlexibleAmount('6 70')).toBe(6.7);
+    expect(parseFlexibleAmount('1.250 50')).toBe(1250.5);
     expect(parseFlexibleAmount('1.250.000')).toBe(1250000);
     expect(parseFlexibleAmount('1.250.000,00')).toBe(1250000);
   });
@@ -83,6 +89,30 @@ describe('parseReceiptText — comprobantes reales (Mercado Pago, Bancos, Ticket
     expect(parsed!.category).toBe('Comida');
     expect(parsed!.type).toBe('expense');
     expect(parsed!.date).toBe('2026-12-06');
+  });
+
+  it('extrae centavos exactos (6,7 / $ 6 70 / $ 6,70) en comprobantes sin multiplicarlos por 100', () => {
+    const mpSuperscript = `
+      Mercado Pago
+      Comprobante de pago
+      06/12/2026
+      $ 6 70
+      Para
+      Kiosco El Paso
+    `;
+    const p1 = parseReceiptText(mpSuperscript);
+    expect(p1).not.toBeNull();
+    expect(p1!.amount).toBe(6.7);
+    expect(p1!.title).toBe('Kiosco El Paso');
+
+    const mpComma = parseReceiptText('Total pagado: $ 6,7');
+    expect(mpComma!.amount).toBe(6.7);
+
+    expect(parseMoneyInput('6,7')).toBe(6.7);
+    expect(parseMoneyInput('6.7')).toBe(6.7);
+    expect(formatMoney(6.7)).toBe('$6,7');
+    expect(formatMoney(6.75)).toBe('$6,75');
+    expect(formatCompact(6.7)).toBe('$6,7');
   });
 
   it('extrae el TOTAL correcto en un ticket de supermercado con varios ítems, fecha y CUIT', () => {

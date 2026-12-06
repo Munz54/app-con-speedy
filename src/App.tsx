@@ -34,7 +34,7 @@ import { DecideView } from './components/DecideView';
 import { AutoCaptureView } from './components/AutoCaptureView';
 import { AddTransactionModal } from './components/AddTransactionModal';
 
-import { getCurrentYearMonth, getTodayIso } from './utils/format';
+import { formatMoney, getCurrentYearMonth, getTodayIso, parseMoneyInput, roundMoney } from './utils/format';
 
 const STORAGE_KEY = 'clarity_gastos_state_v4';
 
@@ -147,7 +147,7 @@ export default function App() {
           : (guessCategory(combined, 'expense') as ExpenseCategory);
       setSharedReceipt({
         title: parsed?.title || detail.subject || 'Comprobante recibido',
-        amount: parsed?.amount ? String(parsed.amount) : '',
+        amount: parsed?.amount ? String(parsed.amount).replace('.', ',') : '',
         category: EXPENSE_CATEGORIES.includes(suggestedCat) ? suggestedCat : 'Otros',
         fileName: detail.fileName || '',
         previewDataUrl: detail.previewDataUrl || '',
@@ -469,9 +469,9 @@ export default function App() {
     installments: number
   ) {
     const totalWithInterest =
-      installments > 1 ? Math.round(baseAmount * (1 + Math.max(0, interestPct) / 100)) : baseAmount;
+      installments > 1 ? roundMoney(baseAmount * (1 + Math.max(0, interestPct) / 100)) : baseAmount;
     const monthlyImpact =
-      installments > 1 ? Math.round(totalWithInterest / installments) : baseAmount;
+      installments > 1 ? roundMoney(totalWithInterest / installments) : baseAmount;
 
     handleAddTransaction({
       title: installments > 1 ? `${title} (Cuota 1/${installments})` : title,
@@ -538,7 +538,7 @@ export default function App() {
       source: 'Comprobante',
       date: date || getTodayIso(),
     });
-    showBanner('Comprobante detectado', '📄', `Guardado: ${title} (-$${amount.toLocaleString('es-AR')})`);
+    showBanner('Comprobante detectado', '📄', `Guardado: ${title} (-${formatMoney(amount)})`);
   }
 
   function handleResetDemo() {
@@ -834,7 +834,7 @@ export default function App() {
             onSave={handleAddTransaction}
             onSavePlan={handleAddPlan}
             onAutoSavedReceipt={(title, amt) =>
-              showBanner('Comprobante detectado', '📄', `${title} (-$${amt.toLocaleString('es-AR')})`)
+              showBanner('Comprobante detectado', '📄', `${title} (-${formatMoney(amt)})`)
             }
           />
         )}
@@ -845,7 +845,7 @@ export default function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const amt = parseInt(sharedReceipt.amount, 10);
+                const amt = parseMoneyInput(sharedReceipt.amount);
                 if (!amt || amt <= 0) return;
                 handleAddTransaction({
                   title: sharedReceipt.title.trim() || 'Comprobante',
@@ -859,7 +859,7 @@ export default function App() {
                 showBanner(
                   'Comprobante guardado',
                   '📄',
-                  `${sharedReceipt.title} (-$${amt.toLocaleString('es-AR')})`
+                  `${sharedReceipt.title} (-${formatMoney(amt)})`
                 );
                 setSharedReceipt(null);
               }}
@@ -891,27 +891,27 @@ export default function App() {
                 />
               )}
 
-              {sharedReceipt.amount && Number(sharedReceipt.amount) > 0 && (
+              {sharedReceipt.amount && parseMoneyInput(sharedReceipt.amount) > 0 && (
                 <div
                   className="px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
                   style={{ backgroundColor: 'var(--success-soft)', color: 'var(--success)' }}
                 >
                   <Check size={14} />
-                  Monto detectado automáticamente
+                  Monto detectado automáticamente ({formatMoney(parseMoneyInput(sharedReceipt.amount))})
                 </div>
               )}
 
               <div className="space-y-2">
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   required
-                  min={1}
                   autoFocus
                   value={sharedReceipt.amount}
                   onChange={(e) =>
                     setSharedReceipt({ ...sharedReceipt, amount: e.target.value })
                   }
-                  placeholder="$ Monto del comprobante"
+                  placeholder="$ Monto (ej. 14500 o 6,70)"
                   className="w-full px-4 py-3 rounded-2xl border text-xl font-bold outline-none tabular-nums"
                   style={{
                     backgroundColor: 'var(--surface-alt)',

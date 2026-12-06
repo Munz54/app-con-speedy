@@ -1,14 +1,79 @@
 import type { Transaction } from '../types';
 
+export function roundMoney(amount: number): number {
+  if (!Number.isFinite(amount)) return 0;
+  return Math.round(amount * 100) / 100;
+}
+
+export function parseMoneyInput(raw: string | number): number {
+  if (typeof raw === 'number') return raw > 0 ? roundMoney(raw) : 0;
+  let s = String(raw || '')
+    .trim()
+    .replace(/[$\sA-Za-z]/g, '');
+  if (!s) return 0;
+
+  const lastDot = s.lastIndexOf('.');
+  const lastComma = s.lastIndexOf(',');
+
+  if (lastDot !== -1 && lastComma !== -1) {
+    if (lastComma > lastDot) {
+      // 14.250,50 -> 14250.50
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      // 14,250.50 -> 14250.50
+      s = s.replace(/,/g, '');
+    }
+  } else if (lastComma !== -1) {
+    const parts = s.split(',');
+    const after = parts[parts.length - 1];
+    if (parts.length === 2 && after.length <= 2) {
+      // 6,7 o 6,70 -> decimal
+      s = s.replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (lastDot !== -1) {
+    const parts = s.split('.');
+    const after = parts[parts.length - 1];
+    if (parts.length > 2 || after.length === 3) {
+      // 14.250 o 1.250.000 -> miles
+      s = s.replace(/\./g, '');
+    }
+    // Si tiene 1 o 2 dígitos después de un único punto (ej. 6.7 o 6.75), queda como decimal
+  }
+
+  const val = parseFloat(s);
+  return Number.isFinite(val) && val > 0 ? roundMoney(val) : 0;
+}
+
 export function formatMoney(amount: number): string {
-  return '$' + Math.abs(Math.round(amount)).toLocaleString('es-AR');
+  const abs = roundMoney(Math.abs(amount));
+  const hasDecimals = Math.abs(abs % 1) > 0.001;
+  return (
+    '$' +
+    abs.toLocaleString(
+      'es-AR',
+      hasDecimals
+        ? { minimumFractionDigits: 1, maximumFractionDigits: 2 }
+        : { maximumFractionDigits: 0 }
+    )
+  );
 }
 
 export function formatCompact(amount: number): string {
-  const abs = Math.abs(amount);
+  const abs = roundMoney(Math.abs(amount));
   if (abs >= 1_000_000) return '$' + (abs / 1_000_000).toFixed(1) + 'M';
   if (abs >= 1_000) return '$' + Math.round(abs / 1_000) + 'k';
-  return '$' + Math.round(abs);
+  const hasDecimals = Math.abs(abs % 1) > 0.001;
+  return (
+    '$' +
+    abs.toLocaleString(
+      'es-AR',
+      hasDecimals
+        ? { minimumFractionDigits: 1, maximumFractionDigits: 2 }
+        : { maximumFractionDigits: 0 }
+    )
+  );
 }
 
 export function formatWorkHours(
@@ -78,7 +143,7 @@ export function exportTransactionsCSV(transactions: Transaction[]): void {
     `"${t.title.replace(/"/g, '""')}"`,
     t.category,
     t.type === 'income' ? 'Ingreso' : 'Gasto',
-    t.type === 'income' ? t.amount : -t.amount,
+    t.type === 'income' ? roundMoney(t.amount) : -roundMoney(t.amount),
     t.source,
   ]);
   const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');

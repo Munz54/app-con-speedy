@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { AutoAppConfig, Transaction, TransactionSource } from '../types';
 import { parseNotificationText } from '../utils/parser';
-import { exportTransactionsCSV, formatMoney } from '../utils/format';
+import { exportTransactionsCSV, formatMoney, parseMoneyInput } from '../utils/format';
 import { extractReceiptFromFile } from '../utils/receiptOcr';
 
 interface Props {
@@ -299,11 +299,12 @@ export const AutoCaptureView: React.FC<Props> = ({
             </div>
             <div className="flex justify-between items-center gap-2">
               <span style={{ color: 'var(--muted)' }}>
-                Monto {receiptPreview.amount ? `(${formatMoney(Number(receiptPreview.amount))})` : ''}:
+                Monto {parseMoneyInput(receiptPreview.amount) > 0 ? `(${formatMoney(parseMoneyInput(receiptPreview.amount))})` : ''}:
               </span>
               <input
-                type="number"
-                placeholder="$ 0"
+                type="text"
+                inputMode="decimal"
+                placeholder="$ 0,00"
                 value={receiptPreview.amount}
                 onChange={(e) =>
                   setReceiptPreview({
@@ -317,7 +318,7 @@ export const AutoCaptureView: React.FC<Props> = ({
             </div>
             <button
               onClick={() => {
-                const num = parseInt(receiptPreview.amount, 10);
+                const num = parseMoneyInput(receiptPreview.amount);
                 if (!num || num <= 0) return;
                 onAddParsedReceipt(receiptPreview.merchant, num, receiptPreview.date);
                 setReceiptPreview(null);

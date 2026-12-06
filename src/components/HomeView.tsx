@@ -28,6 +28,8 @@ import {
   formatMonthLabel,
   getCurrentYearMonth,
   getDaysInCurrentMonth,
+  parseMoneyInput,
+  roundMoney,
 } from '../utils/format';
 
 interface Props {
@@ -83,13 +85,13 @@ export const HomeView: React.FC<Props> = ({
 
   const monthTxs = transactions.filter((t) => t.date.startsWith(currentMonth));
 
-  const income = monthTxs
-    .filter((t) => t.type === 'income')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const expense = monthTxs
-    .filter((t) => t.type === 'expense')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const balance = income - expense;
+  const income = roundMoney(
+    monthTxs.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
+  );
+  const expense = roundMoney(
+    monthTxs.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
+  );
+  const balance = roundMoney(income - expense);
 
   const dailySuggested = Math.max(0, Math.floor(balance / daysLeft));
   const activeAppsCount = autoApps.filter((a) => a.active).length;
@@ -420,7 +422,7 @@ export const HomeView: React.FC<Props> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const t = parseInt(goalTarget, 10);
+              const t = parseMoneyInput(goalTarget);
               if (!goalName.trim() || !t || t <= 0) return;
               onCreateGoal(goalName.trim(), t);
               setGoalName('');
