@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Check, Compass, Home, Plus } from 'lucide-react';
+import { BarChart3, Check, Compass, Home, Plus, Share, X } from 'lucide-react';
 import type {
   AutoAppConfig,
   BudgetMap,
@@ -118,6 +118,13 @@ export default function App() {
   const [alertThreshold, setAlertThreshold] = useState<number>(initial.alertThreshold);
   const [resetDay, setResetDay] = useState<number>(initial.resetDay);
   const [addOpen, setAddOpen] = useState(false);
+  const [iosBannerDismissed, setIosBannerDismissed] = useState(false);
+
+  const isIosBrowser =
+    typeof window !== 'undefined' &&
+    /iPad|iPhone|iPod/.test(navigator.userAgent) &&
+    !(window.navigator as unknown as { standalone?: boolean }).standalone &&
+    !window.matchMedia('(display-mode: standalone)').matches;
 
   const [pushBanner, setPushBanner] = useState<{
     app: string;
@@ -442,6 +449,37 @@ export default function App() {
 
         {/* Pantalla activa */}
         <main className="flex-1 px-4 safe-top pb-28">
+          {/* Guía rápida para instalar en iPhone (solo visible en Safari antes de instalar) */}
+          {isIosBrowser && !iosBannerDismissed && (
+            <div className="mb-3 rounded-2xl p-3 flex items-center justify-between gap-2.5 text-xs app-card">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    border: '1px solid var(--accent-border)',
+                  }}
+                >
+                  <Share size={15} />
+                </div>
+                <div className="leading-snug">
+                  <div className="font-semibold">Instalá Clarity en tu iPhone</div>
+                  <div style={{ color: 'var(--muted)' }}>
+                    Tocá <strong>Compartir</strong> abajo → <strong>Agregar a inicio</strong>
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setIosBannerDismissed(true)}
+                className="p-1.5 rounded-lg shrink-0 app-subcard"
+                aria-label="Cerrar"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {tab === 'home' && (
             <HomeView
               transactions={transactions}

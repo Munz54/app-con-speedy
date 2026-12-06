@@ -1,14 +1,28 @@
 {
   "name": "Clarity — Control de Gastos",
   "short_name": "Clarity",
-  "description": "Control inteligente de gastos mensuales, ingresos, presupuestos y captura automática.",
-  "start_url": "/",
+  "description": "Control inteligente de gastos mensuales, ingresos, cuotas, presupuestos y decisiones.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#111110",
   "theme_color": "#111110",
   "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
   "share_target": {
-    "action": "/?shared=true",
+    "action": "./?shared=true",
     "method": "POST",
     "enctype": "multipart/form-data",
     "params": {
