@@ -15,6 +15,8 @@ import type {
   WorthItRating,
 } from './types';
 import {
+  CATEGORY_META,
+  EXPENSE_CATEGORIES,
   INITIAL_AUTO_APPS,
   INITIAL_BUDGETS,
   INITIAL_GOALS,
@@ -119,6 +121,63 @@ export default function App() {
   const [resetDay, setResetDay] = useState<number>(initial.resetDay);
   const [addOpen, setAddOpen] = useState(false);
   const [iosBannerDismissed, setIosBannerDismissed] = useState(false);
+
+  const [sharedReceipt, setSharedReceipt] = useState<{
+    title: string;
+    amount: string;
+    category: ExpenseCategory;
+    fileName: string;
+    previewDataUrl: string;
+    rawText: string;
+  } | null>(null);
+
+  useEffect(() => {
+    function openFromShare(detail: {
+      text?: string;
+      subject?: string;
+      fileName?: string;
+      previewDataUrl?: string;
+    }) {
+      if (!detail) return;
+      const combined = [detail.subject, detail.text, detail.fileName].filter(Boolean).join(' ');
+      const parsed = parseNotificationText(combined, 'Comprobante');
+      const suggestedCat =
+        parsed && parsed.category !== 'Ingreso'
+          ? (parsed.category as ExpenseCategory)
+          : (guessCategory(combined, 'expense') as ExpenseCategory);
+      setSharedReceipt({
+        title: parsed?.title || detail.subject || 'Comprobante recibido',
+        amount: parsed?.amount ? String(parsed.amount) : '',
+        category: EXPENSE_CATEGORIES.includes(suggestedCat) ? suggestedCat : 'Otros',
+        fileName: detail.fileName || '',
+        previewDataUrl: detail.previewDataUrl || '',
+        rawText: detail.text || '',
+      });
+    }
+
+    const win = window as unknown as {
+      __CLARITY_PENDING_SHARE__?: {
+        text?: string;
+        subject?: string;
+        fileName?: string;
+        previewDataUrl?: string;
+      };
+    };
+    if (win.__CLARITY_PENDING_SHARE__) {
+      openFromShare(win.__CLARITY_PENDING_SHARE__);
+      win.__CLARITY_PENDING_SHARE__ = undefined;
+    }
+
+    const listener = (e: Event) => {
+      const ce = e as CustomEvent;
+      if (ce.detail) {
+        openFromShare(ce.detail);
+        win.__CLARITY_PENDING_SHARE__ = undefined;
+      }
+    };
+    window.addEventListener('clarity-shared-receipt', listener);
+    return () => window.removeEventListener('clarity-shared-receipt', listener);
+  }, []);
 
   const isIosBrowser =
     typeof window !== 'undefined' &&
@@ -668,6 +727,128 @@ export default function App() {
             onSave={handleAddTransaction}
             onSavePlan={handleAddPlan}
           />
+        )}
+
+        {/* Modal Comprobante Compartido desde Mercado Pago / Android */}
+        {sharedReceipt && (
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const amt = parseInt(sharedReceipt.amount, 10);
+                if (!amt || amt <= 0) return;
+                handleAddTransaction({
+                  title: sharedReceipt.title.trim() || 'Comprobante',
+                  amount: amt,
+                  type: 'expense',
+                  expenseKind: 'variable',
+                  category: sharedReceipt.category,
+                  source: 'Comprobante',
+                  date: getTodayIso(),
+                });
+                showBanner(
+                  'Comprobante guardado',
+                  '📄',
+                  `${sharedReceipt.title} (-$${amt.toLocaleString('es-AR')})`
+                );
+                setSharedReceipt(null);
+              }}
+              className="w-full max-w-md max-h-[90vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 animate-slide-up app-card"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold">Comprobante recibido</h3>
+                  {sharedReceipt.fileName && (
+                    <p className="text-xs truncate max-w-[240px]" style={{ color: 'var(--muted)' }}>
+                      {sharedReceipt.fileName}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSharedReceipt(null)}
+                  className="w-8 h-8 rounded-full flex items-center justify-center app-subcard"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {sharedReceipt.previewDataUrl && (
+                <img
+                  src={sharedReceipt.previewDataUrl}
+                  alt="Comprobante compartido"
+                  className="w-full max-h-44 object-contain rounded-2xl app-subcard"
+                />
+              )}
+
+              <div className="space-y-2">
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  autoFocus
+                  value={sharedReceipt.amount}
+                  onChange={(e) =>
+                    setSharedReceipt({ ...sharedReceipt, amount: e.target.value })
+                  }
+                  placeholder="$ Monto del comprobante"
+                  className="w-full px-4 py-3 rounded-2xl border text-xl font-bold outline-none tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--text)',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={sharedReceipt.title}
+                  onChange={(e) =>
+                    setSharedReceipt({ ...sharedReceipt, title: e.target.value })
+                  }
+                  placeholder="Comercio / descripción"
+                  className="w-full px-3 py-2.5 rounded-xl border text-xs outline-none"
+                  style={{
+                    backgroundColor: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--text)',
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <button
+                    type="button"
+                    key={c}
+                    onClick={() => setSharedReceipt({ ...sharedReceipt, category: c })}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-medium border"
+                    style={
+                      sharedReceipt.category === c
+                        ? {
+                            backgroundColor: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                            borderColor: 'var(--accent-border)',
+                          }
+                        : {
+                            backgroundColor: 'var(--surface-alt)',
+                            borderColor: 'var(--border)',
+                          }
+                    }
+                  >
+                    {CATEGORY_META[c].emoji} {c}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-3 rounded-2xl text-sm font-bold"
+                style={{ backgroundColor: 'var(--fab-bg)', color: 'var(--fab-fg)' }}
+              >
+                Guardar gasto
+              </button>
+            </form>
+          </div>
         )}
       </div>
     </div>
